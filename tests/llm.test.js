@@ -81,10 +81,12 @@ describe('Gemini provider', () => {
 
   it('uses the default Flash model and honors model overrides via Interactions API', async () => {
     const calls = [];
+    const optionsSeen = [];
     const fakeClient = {
       interactions: {
-        async create(payload) {
+        async create(payload, reqOptions) {
           calls.push(payload);
+          optionsSeen.push(reqOptions);
           return { output_text: 'Node.js is a JavaScript runtime.' };
         },
       },
@@ -92,6 +94,8 @@ describe('Gemini provider', () => {
 
     const defaultProvider = createGeminiProvider({
       apiKey: 'fake-key-for-unit-test',
+      timeoutMs: 12000,
+      maxRetries: 1,
       client: fakeClient,
     });
     assert.equal(defaultProvider.name, 'gemini');
@@ -105,6 +109,8 @@ describe('Gemini provider', () => {
       input: 'Explain Node.js.',
       store: false,
     });
+    assert.equal(optionsSeen[0].timeout_ms, 12000);
+    assert.equal(optionsSeen[0].retries.maxRetries, 1);
 
     const overrideProvider = createGeminiProvider({
       apiKey: 'fake-key-for-unit-test',
@@ -114,7 +120,7 @@ describe('Gemini provider', () => {
     assert.equal(overrideProvider.model, 'gemini-3.5-flash-lite');
   });
 
-  it('maps auth, rate limit, invalid model, network, empty response, and redacts API keys', async () => {
+  it('maps auth, rate limit, service unavailable, timeout, invalid model, network, empty response, and redacts API keys', async () => {
     const fakeKey = 'unit-test-secret-value-123';
 
     const scenarios = [
@@ -125,6 +131,14 @@ describe('Gemini provider', () => {
       {
         error: Object.assign(new Error('Resource exhausted'), { status: 429 }),
         expectedCode: 'RATE_LIMIT',
+      },
+      {
+        error: Object.assign(new Error('high demand'), { status: 503 }),
+        expectedCode: 'SERVICE_UNAVAILABLE',
+      },
+      {
+        error: Object.assign(new Error('Request timed out'), { name: 'RequestTimeoutError' }),
+        expectedCode: 'TIMEOUT',
       },
       {
         error: Object.assign(new Error('Model not found'), { status: 404 }),

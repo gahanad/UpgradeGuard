@@ -5,6 +5,7 @@ import {
   createChromaClient,
   createDefaultEmbeddingFunction,
   getKnowledgeCollection,
+  withChromaTimeout,
 } from './chromaClient.js';
 import { formatEvidence } from './formatEvidence.js';
 
@@ -95,14 +96,22 @@ export async function retrieveKnowledge(input, options = {}) {
     };
   }
 
-  const collection = await getKnowledgeCollection({
-    client: options.client ?? createChromaClient(),
-    collectionName: options.collectionName ?? DEFAULT_COLLECTION_NAME,
-    embeddingFunction:
-      options.embeddingFunction ?? createDefaultEmbeddingFunction(),
-  });
+  const collection = await withChromaTimeout(
+    getKnowledgeCollection({
+      client: options.client ?? createChromaClient(),
+      collectionName: options.collectionName ?? DEFAULT_COLLECTION_NAME,
+      embeddingFunction:
+        options.embeddingFunction ?? createDefaultEmbeddingFunction(),
+    }),
+    'ChromaDB getOrCreateCollection',
+    options.timeoutMs,
+  );
 
-  const totalCount = await collection.count();
+  const totalCount = await withChromaTimeout(
+    collection.count(),
+    'ChromaDB collection.count',
+    options.timeoutMs,
+  );
   if (totalCount === 0) {
     return {
       status: 'no_match',
@@ -119,7 +128,11 @@ export async function retrieveKnowledge(input, options = {}) {
     ...(ruleId ? { where: { ruleId } } : {}),
   };
 
-  const rawResult = await collection.query(queryArgs);
+  const rawResult = await withChromaTimeout(
+    collection.query(queryArgs),
+    'ChromaDB collection.query',
+    options.timeoutMs,
+  );
   const allMatches = normalizeQueryResults(rawResult);
 
   if (allMatches.length === 0) {

@@ -6,6 +6,34 @@ export const DEFAULT_CHROMA_DATA_DIR = 'knowledge/chroma-data';
 export const DEFAULT_CHROMA_HOST = process.env.CHROMA_HOST || '127.0.0.1';
 export const DEFAULT_CHROMA_PORT = Number(process.env.CHROMA_PORT || 8000);
 export const DEFAULT_CHROMA_SSL = process.env.CHROMA_SSL === 'true';
+export const DEFAULT_CHROMA_TIMEOUT_MS = Number(
+  process.env.CHROMA_TIMEOUT_MS || 15_000,
+);
+
+/**
+ * Bound an async Chroma operation with a clean, cleared timeout timer so
+ * stalled local connections fail fast instead of hanging indefinitely.
+ */
+export async function withChromaTimeout(
+  promise,
+  label = 'ChromaDB operation',
+  timeoutMs = DEFAULT_CHROMA_TIMEOUT_MS,
+) {
+  let timer = null;
+  try {
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`${label} timed out after ${timeoutMs}ms.`));
+      }, timeoutMs);
+      timer.unref?.();
+    });
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 /**
  * Create a local ChromaDB JS client configured via options or env vars.

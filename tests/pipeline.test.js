@@ -345,4 +345,43 @@ describe('full analysis pipeline (mocked scanner -> RAG -> LLM -> validation)', 
     assert.equal(result.findings[0].aiAnalysis.status, 'unavailable');
     assert.equal(result.findings[0].aiAnalysis.reason, 'provider_unavailable');
   });
+
+  it('emits structured progress events with elapsedMs for each pipeline stage', async () => {
+    const dir = await createTempProject({
+      'index.js': 'process.assert(true);\n',
+    });
+
+    const events = [];
+    await analyzeProject({
+      targetDir: dir,
+      retrieveFn: async (f) => makeEvidence(f.ruleId),
+      includeDependencies: true,
+      enableAi: true,
+      onProgress: (event) => events.push(event),
+      llmProvider: makeMockLlm(async () =>
+        JSON.stringify({
+          title: 'process.assert removed',
+          severity: 'error',
+          explanation: 'Removed in Node.js 23.',
+          impact: 'Throws in Node.js 24.',
+          suggestedFix: 'Use node:assert.',
+          codeExample: null,
+          confidence: 'confirmed',
+          evidenceUsed: ['DEP0100::chunk-0'],
+          limitations: [],
+        }),
+      ),
+    });
+
+    const stages = events.map((e) => e.stage);
+    assert.ok(stages.includes('start'));
+    assert.ok(stages.includes('scan:done'));
+    assert.ok(stages.includes('rag:done'));
+    assert.ok(stages.includes('ai:start'));
+    assert.ok(stages.includes('ai:received'));
+    assert.ok(stages.includes('ai:valid'));
+    assert.ok(stages.includes('deps:done'));
+    assert.ok(stages.includes('done'));
+    assert.equal(typeof events.find((e) => e.stage === 'scan:done').elapsedMs, 'number');
+  });
 });
