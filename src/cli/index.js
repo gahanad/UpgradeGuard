@@ -19,6 +19,8 @@ import {
 import { loadEnv } from '../llm/env.js';
 import { getNode22To24Rules } from '../plugins/node/nodeRules.js';
 import { formatScanReport } from '../reports/formatReport.js';
+import { formatRuntimeReport } from '../runner/formatRuntimeReport.js';
+import { VERIFICATION_OUTCOME, verifyRuntime } from '../runner/verifyRuntime.js';
 import { scanProject } from '../scanner/scanProject.js';
 
 function printUsage() {
@@ -33,9 +35,11 @@ function printUsage() {
       '  npm start -- approve <proposal-id> [--reviewed] [--note "<reason>"]',
       '  npm start -- reject <proposal-id> [--note "<reason>"]',
       '  npm start -- apply-approved <target-directory>',
+      '  npm start -- verify <original-project-directory> --working-copy <patched-copy> --source <version> --target <version> [--test-command "<cmd>" | --script <name>] [--allow-scripts] [--allow-npm-install] [--timeout-ms <ms>]',
       '',
       'Note: approve/reject only record decisions in UpgradeGuard\'s local store.',
       'apply-approved writes ONLY to an isolated working copy, never the original project.',
+      'verify runs tests in separate baseline & candidate copies (lifecycle scripts disabled by default).',
     ].join('\n'),
   );
 }
@@ -125,6 +129,74 @@ function createProgressLogger(enabled) {
   };
 }
 
+function parseVerifyArgs(args) {
+  let originalProjectDir = null;
+  let patchedWorkingCopyDir = null;
+  let sourceNodeVersion = null;
+  let targetNodeVersion = null;
+  let testCommand = null;
+  let scriptName = null;
+  let allowLifecycleScripts = false;
+  let allowNonReproducibleInstall = false;
+  let timeoutMs = undefined;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    const takeValue = (flag) => {
+      const value = args[i + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error(`Missing value for ${flag} flag.`);
+      }
+      i += 1;
+      return value;
+    };
+
+    if (arg === '--working-copy') {
+      patchedWorkingCopyDir = takeValue('--working-copy');
+    } else if (arg.startsWith('--working-copy=')) {
+      patchedWorkingCopyDir = arg.slice('--working-copy='.length);
+    } else if (arg === '--source') {
+      sourceNodeVersion = takeValue('--source');
+    } else if (arg.startsWith('--source=')) {
+      sourceNodeVersion = arg.slice('--source='.length);
+    } else if (arg === '--target') {
+      targetNodeVersion = takeValue('--target');
+    } else if (arg.startsWith('--target=')) {
+      targetNodeVersion = arg.slice('--target='.length);
+    } else if (arg === '--test-command') {
+      testCommand = takeValue('--test-command');
+    } else if (arg.startsWith('--test-command=')) {
+      testCommand = arg.slice('--test-command='.length);
+    } else if (arg === '--script') {
+      scriptName = takeValue('--script');
+    } else if (arg.startsWith('--script=')) {
+      scriptName = arg.slice('--script='.length);
+    } else if (arg === '--allow-scripts') {
+      allowLifecycleScripts = true;
+    } else if (arg === '--allow-npm-install') {
+      allowNonReproducibleInstall = true;
+    } else if (arg === '--timeout-ms') {
+      timeoutMs = Number(takeValue('--timeout-ms'));
+    } else if (arg.startsWith('--timeout-ms=')) {
+      timeoutMs = Number(arg.slice('--timeout-ms='.length));
+    } else if (!arg.startsWith('--') && !originalProjectDir) {
+      originalProjectDir = arg;
+    }
+  }
+
+  return {
+    originalProjectDir,
+    patchedWorkingCopyDir,
+    sourceNodeVersion,
+    targetNodeVersion,
+    testCommand,
+    scriptName,
+    allowLifecycleScripts,
+    allowNonReproducibleInstall,
+    timeoutMs,
+  };
+}
+
 const VALID_COMMANDS = new Set([
   'scan',
   'analyze',
@@ -132,6 +204,7 @@ const VALID_COMMANDS = new Set([
   'approve',
   'reject',
   'apply-approved',
+  'verify',
 ]);
 
 async function main() {
@@ -187,6 +260,40 @@ async function main() {
       console.log(
         `Decision recorded: "${proposalId}" is now ${result.proposal.approvalStatus.toUpperCase()} (no files modified).`,
       );
+      return;
+    }
+
+    if (command === 'verify') {
+      const parsed = parseVerifyArgs(rest);
+      if (
+        !parsed.originalProjectDir ||
+        !parsed.patchedWorkingCopyDir ||
+        !parsed.sourceNodeVersion ||
+        !parsed.targetNodeVersion
+      ) {
+        console.error(
+          'Error: verify requires <original-project-directory>, --working-copy, --source, and --target.',
+        );
+        printUsage();
+        process.exitCode = 1;
+        return;
+      }
+
+      const report = await verifyRuntime({
+        originalProjectDir: parsed.originalProjectDir,
+        patchedWorkingCopyDir: parsed.patchedWorkingCopyDir,
+        sourceNodeVersion: parsed.sourceNodeVersion,
+        targetNodeVersion: parsed.targetNodeVersion,
+        testCommand: parsed.testCommand,
+        scriptName: parsed.scriptName,
+        allowLifecycleScripts: parsed.allowLifecycleScripts,
+        allowNonReproducibleInstall: parsed.allowNonReproducibleInstall,
+        ...(parsed.timeoutMs ? { timeoutMs: parsed.timeoutMs } : {}),
+      });
+      console.log(formatRuntimeReport(report));
+      if (report.outcome === VERIFICATION_OUTCOME.REGRESSION) {
+        process.exitCode = 1;
+      }
       return;
     }
 
