@@ -97,7 +97,8 @@ describe('buildAnalysisPrompt', () => {
     assert.equal(built.expectedSeverity, 'warning');
     assert.equal(built.findingConfidence, 'confirmed');
     assert.deepEqual(built.allowedEvidenceIds, ['DEP0176::chunk-0']);
-    assert.match(built.prompt, /Node\.js 22 to Node\.js 24/);
+    assert.match(built.prompt, /Node\.js 22 \(major-only; minor\/patch unspecified\)/);
+    assert.match(built.prompt, /Node\.js 24 \(major-only; minor\/patch unspecified\)/);
     assert.match(built.prompt, /ruleId: DEP0176/);
     assert.match(built.prompt, /filePath: src\/check\.js/);
     assert.match(built.prompt, /line: 13/);

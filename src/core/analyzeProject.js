@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { checkDependencies } from '../dependencies/checkDependencies.js';
+import { assessFindingImpact } from './assessFinding.js';
+import { normalizeNodeVersion } from './nodeVersion.js';
 import { buildAnalysisPrompt } from '../llm/buildAnalysisPrompt.js';
 import { createGeminiProvider } from '../llm/geminiProvider.js';
 import { assertLlmProvider } from '../llm/llmProvider.js';
@@ -113,18 +115,57 @@ export async function analyzeProject({
   sourceNodeVersion = '22',
   targetNodeVersion = '24',
   contextLines = 3,
+  onProgress = null,
 } = {}) {
+  const emit = (stage, message, startedAt = null, isError = false) => {
+    if (typeof onProgress !== 'function') {
+      return;
+    }
+    onProgress({
+      stage,
+      message,
+      elapsedMs: startedAt !== null ? Date.now() - startedAt : null,
+      isError,
+    });
+  };
+
+  const sourceVersion = normalizeNodeVersion(sourceNodeVersion);
+  const targetVersion = normalizeNodeVersion(targetNodeVersion);
+
+  const pipelineStart = Date.now();
+  emit(
+    'start',
+    `Starting project analysis (${sourceVersion.label} -> ${targetVersion.label})`,
+  );
+
   const resolvedTarget = path.resolve(targetDir);
+  const scanStart = Date.now();
+  emit('scan:start', 'Starting scanner');
   const scanResult = await scanProject({
     targetDir: resolvedTarget,
     rules,
   });
+  emit(
+    'scan:done',
+    `Scanner completed: ${scanResult.findings.length} finding(s) across ${scanResult.filesScanned} file(s)`,
+    scanStart,
+  );
 
   const aiSetup = resolveAiProvider({
     enableAi,
     llmProvider,
     llmProviderFactory,
   });
+  if (enableAi) {
+    if (aiSetup.provider) {
+      emit(
+        'ai:ready',
+        `LLM provider ready: ${aiSetup.provider.name}/${aiSetup.provider.model}`,
+      );
+    } else {
+      emit('ai:unavailable', `LLM provider unavailable: ${aiSetup.error}`, null, true);
+    }
+  }
 
   const evidenceCache = new Map();
   const fileLinesCache = new Map();
@@ -133,8 +174,11 @@ export async function analyzeProject({
   let aiStatus = aiSetup.status;
   let aiError = aiSetup.error;
   const findings = [];
+  const totalFindings = scanResult.findings.length;
 
-  for (const finding of scanResult.findings) {
+  for (const [index, finding] of scanResult.findings.entries()) {
+    const label = `(${index + 1}/${totalFindings}) ${finding.ruleId} at ${finding.filePath}:${finding.line}`;
+
     // Step 1: Retrieve verified RAG evidence.
     let evidence = null;
 
@@ -146,7 +190,10 @@ export async function analyzeProject({
       };
     } else if (evidenceCache.has(finding.ruleId)) {
       evidence = evidenceCache.get(finding.ruleId);
+      emit('rag:cache', `RAG evidence reused from cache for ${finding.ruleId}`);
     } else {
+      const ragStart = Date.now();
+      emit('rag:start', `Starting RAG retrieval for ${finding.ruleId}`);
       try {
         const retrieved = await retrieveFn(
           {
@@ -168,6 +215,11 @@ export async function analyzeProject({
           matches: retrieved.matches ?? [],
         };
         evidenceCache.set(finding.ruleId, evidence);
+        emit(
+          'rag:done',
+          `RAG retrieval completed for ${finding.ruleId}: ${evidence.status} (${evidence.matches.length} match(es))`,
+          ragStart,
+        );
       } catch (error) {
         ragStatus = 'unavailable';
         ragError = error.message;
@@ -176,10 +228,20 @@ export async function analyzeProject({
           matches: [],
           message: `Evidence retrieval could not be completed because ChromaDB is unavailable: ${error.message}`,
         };
+        emit('rag:error', `RAG retrieval failed: ${error.message}`, ragStart, true);
       }
     }
 
-    // Step 2: Optional grounded AI analysis via provider-independent contract.
+    // Step 2: Deterministically separate detection confidence, lifecycle,
+    // target applicability, and upgrade impact (independent of the LLM).
+    const assessment = assessFindingImpact({
+      finding,
+      evidence,
+      sourceNodeVersion: sourceVersion,
+      targetNodeVersion: targetVersion,
+    });
+
+    // Step 3: Optional grounded AI analysis via provider-independent contract.
     let aiAnalysis;
 
     if (!enableAi) {
@@ -206,6 +268,7 @@ export async function analyzeProject({
         message:
           'AI analysis skipped because no verified official evidence was retrieved.',
       };
+      emit('ai:skip', `Skipping AI analysis for ${label}: insufficient evidence`);
     } else {
       const sourceCode = await getSourceContext(
         resolvedTarget,
@@ -214,16 +277,27 @@ export async function analyzeProject({
         contextLines,
       );
 
+      emit('prompt:build', `Building prompt for ${label}`);
       const built = buildAnalysisPrompt({
         finding,
         sourceCode,
         evidence,
+        assessment,
         sourceNodeVersion,
         targetNodeVersion,
       });
 
+      const llmStart = Date.now();
+      emit(
+        'ai:start',
+        `Sending request to ${aiSetup.provider.name}/${aiSetup.provider.model} for ${label}`,
+      );
       try {
         const rawResponse = await aiSetup.provider.generateText(built.prompt);
+        emit('ai:received', `Response received for ${label}`, llmStart);
+
+        const validateStart = Date.now();
+        emit('ai:validate', `Validating response for ${label}`);
         const parsed = parseAnalysisResponse(rawResponse, {
           allowedEvidenceIds: built.allowedEvidenceIds,
           expectedSeverity: built.expectedSeverity,
@@ -231,6 +305,7 @@ export async function analyzeProject({
         });
 
         if (parsed.ok) {
+          emit('ai:valid', `Response valid for ${label}`, validateStart);
           aiAnalysis = {
             status: 'completed',
             provider: aiSetup.provider.name,
@@ -241,6 +316,12 @@ export async function analyzeProject({
           };
         } else {
           aiStatus = aiStatus === 'ok' ? 'partial' : aiStatus;
+          emit(
+            'ai:invalid',
+            `Response validation failed for ${label} (${parsed.errors.length} error(s))`,
+            validateStart,
+            true,
+          );
           aiAnalysis = {
             status: 'invalid',
             provider: aiSetup.provider.name,
@@ -252,6 +333,12 @@ export async function analyzeProject({
         }
       } catch (error) {
         aiStatus = aiStatus === 'ok' ? 'partial' : aiStatus;
+        emit(
+          'ai:error',
+          `LLM request failed for ${label} [${error.code ?? 'API_ERROR'}]: ${error.message}`,
+          llmStart,
+          true,
+        );
         aiAnalysis = {
           status: 'error',
           provider: aiSetup.provider.name,
@@ -264,22 +351,36 @@ export async function analyzeProject({
       }
     }
 
-    // Preserve all original scanner finding fields unchanged.
+    // Preserve all original scanner finding fields unchanged (including confidence).
     findings.push({
       ...finding,
+      assessment,
       evidence,
       aiAnalysis,
     });
   }
 
-  const dependencyReport = includeDependencies
-    ? await checkDependencies(resolvedTarget, {
-        targetNodeMajor: Number(targetNodeVersion) || 24,
-      })
-    : null;
+  let dependencyReport = null;
+  if (includeDependencies) {
+    const depStart = Date.now();
+    dependencyReport = await checkDependencies(resolvedTarget, {
+      targetNodeMajor: targetVersion.major ?? 24,
+    });
+    emit(
+      'deps:done',
+      `Dependency check completed (${dependencyReport.dependenciesChecked} checked, ${dependencyReport.findings.length} advisory item(s))`,
+      depStart,
+    );
+  }
+
+  emit('done', 'Analysis complete; formatting report', pipelineStart);
 
   return {
     targetDir: resolvedTarget,
+    sourceNodeVersion: sourceVersion.raw,
+    targetNodeVersion: targetVersion.raw,
+    sourceNodeVersionInfo: sourceVersion,
+    targetNodeVersionInfo: targetVersion,
     filesScanned: scanResult.filesScanned,
     rulesApplied: scanResult.rulesApplied,
     errors: scanResult.errors,

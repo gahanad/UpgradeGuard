@@ -101,7 +101,7 @@ function formatAiAnalysisBlock(aiAnalysis) {
     lines.push(
       `     Evidence Refs: ${ai.evidenceUsed.length > 0 ? ai.evidenceUsed.join(', ') : '(none)'}`,
     );
-    lines.push(`     AI Confidence: ${ai.confidence}`);
+    lines.push(`     AI Explanation Confidence: ${ai.confidence}`);
     if (ai.limitations.length > 0) {
       lines.push('     Limitations:');
       for (const item of ai.limitations) {
@@ -135,6 +135,11 @@ export function formatAnalysisReport(result) {
   );
   lines.push('===================================================================');
   lines.push(`Target:        ${result.targetDir}`);
+  if (result.sourceNodeVersionInfo || result.targetNodeVersionInfo) {
+    const srcLabel = result.sourceNodeVersionInfo?.label ?? 'Node.js version unspecified';
+    const tgtLabel = result.targetNodeVersionInfo?.label ?? 'Node.js version unspecified';
+    lines.push(`Node upgrade:  ${srcLabel} -> ${tgtLabel}`);
+  }
   lines.push(`Files scanned: ${result.filesScanned}`);
   lines.push(`Rules applied: ${result.rulesApplied.join(', ')}`);
   lines.push(
@@ -170,6 +175,13 @@ export function formatAnalysisReport(result) {
         lines.push(`   Replace:  ${finding.suggestedReplacement}`);
       }
       lines.push(`   Source:   ${finding.sourceUrl}`);
+
+      if (finding.assessment?.labels) {
+        lines.push(`   Detection confidence: ${finding.assessment.labels.detectionConfidence}`);
+        lines.push(`   Lifecycle status:     ${finding.assessment.labels.lifecycleStatus}`);
+        lines.push(`   Target applicability: ${finding.assessment.labels.targetApplicability}`);
+        lines.push(`   Upgrade impact:       ${finding.assessment.labels.upgradeImpact}`);
+      }
 
       const ev = finding.evidence;
       if (ev?.status === 'matched' && ev.matches?.length > 0) {

@@ -14,7 +14,7 @@
     "rag:ingest": "node src/rag/ingestKnowledge.js",
     "rag:query": "node src/rag/retrieveKnowledge.js",
     "llm:test": "node src/llm/testGemini.js",
-    "analyze:ai": "node src/cli/index.js analyze ./fixtures/sample-project --ai"
+    "analyze:ai": "node src/cli/index.js analyze ./fixtures/sample-project --source 22.19.0 --target 24.18.0 --ai"
   },
   "dependencies": {
     "@chroma-core/default-embed": "^0.1.9",
