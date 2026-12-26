@@ -1,0 +1,36 @@
+{
+  "ruleId": "DEP0176",
+  "title": "fs.F_OK, fs.R_OK, fs.W_OK, and fs.X_OK runtime-deprecated",
+  "description": "Accessing file access mode constants directly on the top-level node:fs module (fs.F_OK, fs.R_OK, fs.W_OK, and fs.X_OK) is a runtime deprecation starting in Node.js 24.0.0. Importantly, these constants are NOT removed in Node.js 24—they still function while emitting a runtime DeprecationWarning (End-of-Life removal is in Node.js 25.0.0, outside the 22 -> 24 range).",
+  "affectedApi": "fs.F_OK, fs.R_OK, fs.W_OK, fs.X_OK",
+  "introducedDeprecation": "v20.8.0 (documentation-only); v24.0.0 (runtime deprecation)",
+  "removedIn": null,
+  "affectedFrom": "v24.0.0",
+  "deprecationHistory": [
+    {
+      "version": "v20.8.0",
+      "stage": "documentation-only",
+      "detail": "Deprecated in documentation in favor of fs.constants."
+    },
+    {
+      "version": "v24.0.0",
+      "stage": "runtime",
+      "detail": "Runtime deprecation warning added; NOT removed in Node.js 24."
+    },
+    {
+      "version": "v25.0.0",
+      "stage": "end-of-life",
+      "detail": "Removed in Node.js 25.0.0 (later release line beyond Node.js 24)."
+    }
+  ],
+  "severity": "warning",
+  "migrationGuidance": "Read file access mode constants from fs.constants (or fs.promises.constants for promise-based code) instead of directly from node:fs. Node.js also documents the official codemod @nodejs/fs-access-mode-constants.",
+  "examples": {
+    "before": "import fs from 'node:fs';\nfs.accessSync(filePath, fs.F_OK | fs.R_OK);",
+    "after": "import fs from 'node:fs';\nfs.accessSync(filePath, fs.constants.F_OK | fs.constants.R_OK);"
+  },
+  "officialSourceUrl": "https://nodejs.org/api/deprecations.html#DEP0176",
+  "officialSourceName": "Node.js API Documentation — Deprecations (DEP0176)",
+  "sourceVersion": "Node.js v24.x",
+  "verifiedAt": "2026-12-25"
+}

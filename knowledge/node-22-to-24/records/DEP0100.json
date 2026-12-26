@@ -1,0 +1,36 @@
+{
+  "ruleId": "DEP0100",
+  "title": "process.assert() removed",
+  "description": "The legacy process.assert() helper was deprecated long ago and completely removed in Node.js 23.0.0. Code upgrading from Node.js 22 to Node.js 24 that calls process.assert() will throw a runtime error because the method no longer exists on process.",
+  "affectedApi": "process.assert(value[, message])",
+  "introducedDeprecation": "v0.3.7 (documentation-only); v10.0.0 (runtime deprecation)",
+  "removedIn": "v23.0.0",
+  "affectedFrom": "v23.0.0",
+  "deprecationHistory": [
+    {
+      "version": "v0.3.7",
+      "stage": "documentation-only",
+      "detail": "Deprecated in documentation."
+    },
+    {
+      "version": "v10.0.0",
+      "stage": "runtime",
+      "detail": "Runtime deprecation warning added."
+    },
+    {
+      "version": "v23.0.0",
+      "stage": "end-of-life",
+      "detail": "Removed from Node.js."
+    }
+  ],
+  "severity": "error",
+  "migrationGuidance": "Replace process.assert() calls with the built-in node:assert module (for example, import assert from 'node:assert' or require('node:assert')). Node.js also documents the official codemod @nodejs/process-assert-to-node-assert.",
+  "examples": {
+    "before": "process.assert(isValid, 'Expected valid state');",
+    "after": "import assert from 'node:assert';\nassert(isValid, 'Expected valid state');"
+  },
+  "officialSourceUrl": "https://nodejs.org/api/deprecations.html#DEP0100",
+  "officialSourceName": "Node.js API Documentation — Deprecations (DEP0100)",
+  "sourceVersion": "Node.js v24.x",
+  "verifiedAt": "2026-12-25"
+}

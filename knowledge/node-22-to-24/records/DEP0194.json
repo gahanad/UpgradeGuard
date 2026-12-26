@@ -1,0 +1,31 @@
+{
+  "ruleId": "DEP0194",
+  "title": "HTTP/2 priority signaling removed",
+  "description": "Following RFC 9113, which deprecated HTTP/2 dependency-based stream prioritization, Node.js deprecated HTTP/2 priority signaling under DEP0194 in the v22.17.0 LTS release (documentation-only deprecation; also backported to v20.19.6) and reached End-of-Life (removed) in Node.js 24.2.0 alongside updating nghttp2. Priority options and stream.priority() calls should be removed.",
+  "affectedApi": "stream.priority(), priority option in http2.connect(), session.request(), and client.settings()",
+  "introducedDeprecation": "v22.17.0 (documentation-only deprecation; backported to v20.19.6)",
+  "removedIn": "v24.2.0",
+  "affectedFrom": "v22.17.0 (documentation-only deprecation); v24.2.0 (end-of-life/removed)",
+  "deprecationHistory": [
+    {
+      "version": "v22.17.0, v20.19.6",
+      "stage": "documentation-only",
+      "detail": "Deprecated in documentation (Node.js v22.17.0 LTS release notes, PR #58313); not marked as a runtime warning."
+    },
+    {
+      "version": "v24.2.0",
+      "stage": "end-of-life",
+      "detail": "HTTP/2 priority signaling support removed alongside nghttp2 update."
+    }
+  ],
+  "severity": "error",
+  "migrationGuidance": "Remove calls to stream.priority() and remove priority properties from http2.connect(), session.request(), and client.settings() options objects. Node.js also documents the official codemod @nodejs/http2-priority-signaling.",
+  "examples": {
+    "before": "const client = http2.connect(url, { priority: { weight: 16 } });\nclient.settings({ priority: true });\nconst req = client.request({ ':path': '/' }, { priority: { weight: 32 } });\nreq.priority({ weight: 8 });",
+    "after": "const client = http2.connect(url);\nclient.settings({});\nconst req = client.request({ ':path': '/' });"
+  },
+  "officialSourceUrl": "https://nodejs.org/api/deprecations.html#DEP0194",
+  "officialSourceName": "Node.js API Documentation — Deprecations (DEP0194)",
+  "sourceVersion": "Node.js v24.x",
+  "verifiedAt": "2026-12-25"
+}

@@ -1,0 +1,36 @@
+{
+  "ruleId": "DEP0178",
+  "title": "dirent.path removed",
+  "description": "The dirent.path property on fs.Dirent instances was deprecated because its behavior was inconsistent across Node.js release lines. It became a runtime deprecation in Node.js 23.0.0 and reached End-of-Life (removed) in Node.js 24.0.0, so accessing dirent.path in Node.js 24 returns undefined instead of the parent directory path.",
+  "affectedApi": "fs.Dirent.prototype.path",
+  "introducedDeprecation": "v18.20.0, v20.12.0, v21.5.0 (documentation-only); v23.0.0 (runtime deprecation)",
+  "removedIn": "v24.0.0",
+  "affectedFrom": "v23.0.0 (runtime deprecation); v24.0.0 (removed)",
+  "deprecationHistory": [
+    {
+      "version": "v18.20.0, v20.12.0, v21.5.0",
+      "stage": "documentation-only",
+      "detail": "Deprecated in documentation in favor of dirent.parentPath."
+    },
+    {
+      "version": "v23.0.0",
+      "stage": "runtime",
+      "detail": "Runtime deprecation warning added."
+    },
+    {
+      "version": "v24.0.0",
+      "stage": "end-of-life",
+      "detail": "Removed from Node.js."
+    }
+  ],
+  "severity": "error",
+  "migrationGuidance": "Replace references to dirent.path with dirent.parentPath. Confirm statically uncertain matches to make sure the receiver is actually an fs.Dirent instance before changing it. Node.js also documents the official codemod @nodejs/dirent-path-to-parent-path.",
+  "examples": {
+    "before": "const fullPath = path.join(dirent.path, dirent.name);",
+    "after": "const fullPath = path.join(dirent.parentPath, dirent.name);"
+  },
+  "officialSourceUrl": "https://nodejs.org/api/deprecations.html#DEP0178",
+  "officialSourceName": "Node.js API Documentation — Deprecations (DEP0178)",
+  "sourceVersion": "Node.js v24.x",
+  "verifiedAt": "2026-12-25"
+}
