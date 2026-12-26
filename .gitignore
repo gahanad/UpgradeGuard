@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Temporary workspaces and runner artifacts
+.tmp/
+tmp/
+temp/
+.upgradeguard-tmp/
+workspaces/
+
+# Generated reports and test coverage
+/reports/
+coverage/
+dist/
+
+# Local ChromaDB persisted vector database (keep JSON records tracked)
+knowledge/chroma-data/
+
+# Local Python virtual environment for Chroma CLI server on Windows x64
+.venv/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
