@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { APPROVAL_STATUS } from './fixProposal.js';
 import {
   DEFAULT_PROPOSALS_STORE_PATH,
@@ -10,6 +12,14 @@ import {
   DEFAULT_WORKSPACE_PARENT_DIR,
   createIsolatedWorkingCopy,
 } from './workingCopy.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export const DEFAULT_PATCH_REPORTS_DIR = path.resolve(
+  __dirname,
+  '../../.upgradeguard-data/patch-reports',
+);
+export const PATCH_MANIFEST_FILENAME = '.upgradeguard-patch-report.json';
 
 export const PATCH_APPLICATION_STATUS = Object.freeze({
   APPLIED: 'applied',
@@ -36,7 +46,7 @@ function isProseInstruction(text) {
   );
 }
 
-function countOccurrences(haystack, needle) {
+export function countOccurrences(haystack, needle) {
   if (!needle) {
     return 0;
   }
@@ -58,7 +68,7 @@ function countOccurrences(haystack, needle) {
  * Rejects absolute paths, Windows drive/UNC paths, null bytes, traversal segments,
  * and symbolic links along the path.
  */
-async function resolveSafeFilePath(rootDir, relativeFilePath) {
+export async function resolveSafeFilePath(rootDir, relativeFilePath) {
   if (!isNonEmptyString(relativeFilePath)) {
     return { ok: false, reason: 'Invalid or missing file path.' };
   }
@@ -141,7 +151,7 @@ async function resolveSafeFilePath(rootDir, relativeFilePath) {
  * Read a file strictly as valid UTF-8 text (rejecting binary/null bytes and
  * invalid UTF-8 byte sequences).
  */
-async function readUtf8FileStrict(filePath, readFileFn = fs.readFile) {
+export async function readUtf8FileStrict(filePath, readFileFn = fs.readFile) {
   let buffer;
   try {
     buffer = await readFileFn(filePath);
@@ -172,7 +182,7 @@ async function readUtf8FileStrict(filePath, readFileFn = fs.readFile) {
  * `matchedCode -> proposedReplacement`. Never uses Gemini's `codeExample`
  * and never performs fuzzy matching.
  */
-function buildExactReplacement(proposal) {
+export function buildExactReplacement(proposal) {
   const originalSnippet = proposal.originalSnippet;
   const matchedCode = proposal.matchedCode;
   const proposedReplacement = proposal.proposedReplacement;
@@ -236,7 +246,7 @@ function makeResult(proposal, applicationStatus, verificationStatus, reason = nu
   };
 }
 
-function checkOriginalLineMatch(content, proposal) {
+export function checkOriginalLineMatch(content, proposal) {
   if (typeof proposal.startLine !== 'number' || !Number.isInteger(proposal.startLine) || proposal.startLine < 1) {
     return { ok: true };
   }
@@ -295,6 +305,7 @@ export async function applyApprovedPatches({
   });
 
   const results = [];
+  const originalFileHashes = {};
 
   for (const proposal of approvedProposals) {
     // 1. Validate explicit replacement mapping (never uses codeExample).
@@ -356,6 +367,13 @@ export async function applyApprovedPatches({
         ),
       );
       continue;
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(originalFileHashes, origPathCheck.normalizedRelPath)) {
+      originalFileHashes[origPathCheck.normalizedRelPath] = crypto
+        .createHash('sha256')
+        .update(Buffer.from(originalRead.content, 'utf8'))
+        .digest('hex');
     }
 
     const lineMatch = checkOriginalLineMatch(originalRead.content, proposal);
@@ -521,13 +539,15 @@ export async function applyApprovedPatches({
     (r) => r.verificationStatus === PATCH_VERIFICATION_STATUS.VERIFIED,
   ).length;
 
-  return {
+  const report = {
     originalProjectPath: workingCopy.originalProjectPath,
+    originalProjectDir: workingCopy.originalProjectDir,
     workingCopyPath: workingCopy.workingCopyPath,
     filesCopied: workingCopy.filesCopied,
     excludePolicy: workingCopy.excludePolicy,
     skippedDirs: workingCopy.skippedDirs,
     skippedSymlinks: workingCopy.skippedSymlinks,
+    originalFileHashes,
     timestamp: runTimestamp,
     summary: {
       approvedFound: approvedProposals.length,
@@ -538,7 +558,26 @@ export async function applyApprovedPatches({
       verified,
     },
     results,
+    reportPath: null,
   };
+
+  // Persist a provenance manifest inside the isolated working copy (NOT the
+  // original project) so Step 11 can cryptographically tie Step 9 -> Step 10.
+  try {
+    const manifestPath = path.join(workingCopy.workingCopyPath, PATCH_MANIFEST_FILENAME);
+    await fs.writeFile(manifestPath, JSON.stringify(report, null, 2), 'utf8');
+    await fs.mkdir(DEFAULT_PATCH_REPORTS_DIR, { recursive: true });
+    const stamp = runTimestamp.replaceAll(/[:.]/g, '-');
+    const suffix = crypto.randomBytes(4).toString('hex');
+    const savedPath = path.join(DEFAULT_PATCH_REPORTS_DIR, `patch-${stamp}-${suffix}.json`);
+    report.reportPath = savedPath;
+    await fs.writeFile(savedPath, JSON.stringify(report, null, 2), 'utf8');
+    await fs.writeFile(manifestPath, JSON.stringify(report, null, 2), 'utf8');
+  } catch {
+    // Do not fail callers that use custom isolated temp directories if report dir write fails.
+  }
+
+  return report;
 }
 
 export function formatPatchReport(report) {

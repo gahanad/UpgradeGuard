@@ -3,6 +3,11 @@ import {
   formatAnalysisReport,
 } from '../core/analyzeProject.js';
 import {
+  FINAL_APPLICATION_STATUS,
+  applyFinalPatches,
+  formatFinalReport,
+} from '../fixes/applyFinalPatches.js';
+import {
   applyApprovedPatches,
   formatPatchReport,
 } from '../fixes/applyApprovedPatches.js';
@@ -36,10 +41,12 @@ function printUsage() {
       '  npm start -- reject <proposal-id> [--note "<reason>"]',
       '  npm start -- apply-approved <target-directory>',
       '  npm start -- verify <original-project-directory> --working-copy <patched-copy> --source <version> --target <version> [--test-command "<cmd>" | --script <name>] [--allow-scripts] [--allow-npm-install] [--timeout-ms <ms>]',
+      '  npm start -- apply-final <original-project-directory> --working-copy <patched-copy> --runtime-report <report-path> [--patch-report <path>] [--confirm]',
       '',
       'Note: approve/reject only record decisions in UpgradeGuard\'s local store.',
       'apply-approved writes ONLY to an isolated working copy, never the original project.',
       'verify runs tests in separate baseline & candidate copies (lifecycle scripts disabled by default).',
+      'apply-final is the ONLY command that modifies the original project (requires PASS report + verified backup + --confirm).',
     ].join('\n'),
   );
 }
@@ -197,6 +204,52 @@ function parseVerifyArgs(args) {
   };
 }
 
+function parseApplyFinalArgs(args) {
+  let originalProjectDir = null;
+  let patchedWorkingCopyDir = null;
+  let runtimeReportPath = null;
+  let patchReportPath = null;
+  let confirm = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    const takeValue = (flag) => {
+      const value = args[i + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error(`Missing value for ${flag} flag.`);
+      }
+      i += 1;
+      return value;
+    };
+
+    if (arg === '--working-copy') {
+      patchedWorkingCopyDir = takeValue('--working-copy');
+    } else if (arg.startsWith('--working-copy=')) {
+      patchedWorkingCopyDir = arg.slice('--working-copy='.length);
+    } else if (arg === '--runtime-report') {
+      runtimeReportPath = takeValue('--runtime-report');
+    } else if (arg.startsWith('--runtime-report=')) {
+      runtimeReportPath = arg.slice('--runtime-report='.length);
+    } else if (arg === '--patch-report') {
+      patchReportPath = takeValue('--patch-report');
+    } else if (arg.startsWith('--patch-report=')) {
+      patchReportPath = arg.slice('--patch-report='.length);
+    } else if (arg === '--confirm') {
+      confirm = true;
+    } else if (!arg.startsWith('--') && !originalProjectDir) {
+      originalProjectDir = arg;
+    }
+  }
+
+  return {
+    originalProjectDir,
+    patchedWorkingCopyDir,
+    runtimeReportPath,
+    patchReportPath,
+    confirm,
+  };
+}
+
 const VALID_COMMANDS = new Set([
   'scan',
   'analyze',
@@ -205,6 +258,7 @@ const VALID_COMMANDS = new Set([
   'reject',
   'apply-approved',
   'verify',
+  'apply-final',
 ]);
 
 async function main() {
@@ -260,6 +314,38 @@ async function main() {
       console.log(
         `Decision recorded: "${proposalId}" is now ${result.proposal.approvalStatus.toUpperCase()} (no files modified).`,
       );
+      return;
+    }
+
+    if (command === 'apply-final') {
+      const parsed = parseApplyFinalArgs(rest);
+      if (
+        !parsed.originalProjectDir ||
+        !parsed.patchedWorkingCopyDir ||
+        !parsed.runtimeReportPath
+      ) {
+        console.error(
+          'Error: apply-final requires <original-project-directory>, --working-copy, and --runtime-report.',
+        );
+        printUsage();
+        process.exitCode = 1;
+        return;
+      }
+
+      const report = await applyFinalPatches({
+        originalProjectDir: parsed.originalProjectDir,
+        patchedWorkingCopyDir: parsed.patchedWorkingCopyDir,
+        runtimeReportPath: parsed.runtimeReportPath,
+        patchReportPath: parsed.patchReportPath,
+        confirm: parsed.confirm,
+      });
+      console.log(formatFinalReport(report));
+      if (
+        !report.confirmationRequired &&
+        report.applicationStatus !== FINAL_APPLICATION_STATUS.APPLIED
+      ) {
+        process.exitCode = 1;
+      }
       return;
     }
 
