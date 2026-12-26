@@ -29,6 +29,9 @@ dist/
 # Local ChromaDB persisted vector database (keep JSON records tracked)
 knowledge/chroma-data/
 
+# Local UpgradeGuard fix proposal approval store (never written inside scanned repos)
+.upgradeguard-data/
+
 # Local Python virtual environment for Chroma CLI server on Windows x64
 .venv/
 
