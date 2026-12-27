@@ -335,6 +335,43 @@ function isDirReadCall(node, scope) {
   return isFsDirExpr(callee.object, scope);
 }
 
+const ELEMENT_PRESERVING_ARRAY_METHODS = new Set([
+  'filter',
+  'slice',
+  'sort',
+  'reverse',
+]);
+
+function getDynamicImportSpecifier(node) {
+  const target = unwrapAwait(node);
+  if (
+    target &&
+    target.type === 'ImportExpression' &&
+    target.source?.type === 'Literal' &&
+    typeof target.source.value === 'string'
+  ) {
+    return target.source.value;
+  }
+  return null;
+}
+
+function recordDirentDestructuredPath(pattern, outSet) {
+  if (!pattern || pattern.type !== 'ObjectPattern') {
+    return false;
+  }
+  let added = false;
+  for (const prop of pattern.properties) {
+    if (prop.type !== 'Property') {
+      continue;
+    }
+    if (getPropertyName(prop.key, prop.computed) === 'path' && !outSet.has(prop)) {
+      outSet.add(prop);
+      added = true;
+    }
+  }
+  return added;
+}
+
 function isDirentArrayExpr(node, scope) {
   const target = unwrapAwait(node);
   if (!target) {
@@ -345,6 +382,15 @@ function isDirentArrayExpr(node, scope) {
   }
   if (isDirentReaddirCall(target, scope)) {
     return true;
+  }
+  if (target.type === 'CallExpression' && target.callee.type === 'MemberExpression') {
+    const method = getPropertyName(target.callee.property, target.callee.computed);
+    if (
+      ELEMENT_PRESERVING_ARRAY_METHODS.has(method) &&
+      isDirentArrayExpr(target.callee.object, scope)
+    ) {
+      return true;
+    }
   }
   if (target.type === 'CallExpression' && target.callee.type === 'Identifier') {
     const fnBinding = scope?.lookup(target.callee.name);
@@ -893,6 +939,7 @@ function analyzeNodeBindings(ast) {
   const controlScopes = new WeakMap();
   const reassignedBindings = new WeakSet();
   const fsNamedAccessConstNodes = new WeakSet();
+  const direntDestructuredPathProps = new WeakSet();
   const localFunctions = [];
   const varDeclarators = [];
   const forOfStatements = [];
@@ -906,6 +953,7 @@ function analyzeNodeBindings(ast) {
     functionScopes,
     reassignedBindings,
     fsNamedAccessConstNodes,
+    direntDestructuredPathProps,
   };
 
   function updateBinding(targetScope, name, info) {
@@ -1375,6 +1423,44 @@ function analyzeNodeBindings(ast) {
         continue;
       }
 
+      // Support destructured `.path` directly from a proven fs.Dirent expression.
+      if (
+        node.id?.type === 'ObjectPattern' &&
+        isDirentExpr(node.init, enclosingScope)
+      ) {
+        if (recordDirentDestructuredPath(node.id, direntDestructuredPathProps)) {
+          changed = true;
+        }
+        continue;
+      }
+
+      // Support dynamic `const http2 = await import('node:http2')` and destructuring.
+      const dynImportSource = getDynamicImportSpecifier(node.init);
+      if (dynImportSource && HTTP2_MODULE_SPECIFIERS.has(dynImportSource)) {
+        bindings.hasHttp2Import = true;
+        if (node.id?.type === 'Identifier') {
+          if (targetScope.bindings.get(node.id.name)?.kind !== 'http2-namespace') {
+            updateBinding(targetScope, node.id.name, { kind: 'http2-namespace' });
+            changed = true;
+          }
+        } else if (node.id?.type === 'ObjectPattern') {
+          for (const prop of node.id.properties) {
+            if (prop.type !== 'Property') continue;
+            const keyName = getPropertyName(prop.key, prop.computed);
+            if (keyName && prop.value?.type === 'Identifier') {
+              if (targetScope.bindings.get(prop.value.name)?.kind !== 'http2-named-import') {
+                updateBinding(targetScope, prop.value.name, {
+                  kind: 'http2-named-import',
+                  imported: keyName,
+                });
+                changed = true;
+              }
+            }
+          }
+        }
+        continue;
+      }
+
       if (node.id?.type !== 'Identifier') {
         continue;
       }
@@ -1514,6 +1600,10 @@ function analyzeNodeBindings(ast) {
             if (cb.params[1]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[1].name)?.kind !== 'dirent') {
               updateBinding(cbScope, cb.params[1].name, { kind: 'dirent' });
               changed = true;
+            } else if (cb.params[1]?.type === 'ObjectPattern') {
+              if (recordDirentDestructuredPath(cb.params[1], direntDestructuredPathProps)) {
+                changed = true;
+              }
             }
           }
         }
@@ -1539,6 +1629,44 @@ function analyzeNodeBindings(ast) {
         }
         const method = getPropertyName(callee.property, callee.computed);
 
+        // Dynamic `import('node:http2').then((http2) => ...)` provenance.
+        if (method === 'then') {
+          const dynSource = getDynamicImportSpecifier(callee.object);
+          if (dynSource && HTTP2_MODULE_SPECIFIERS.has(dynSource)) {
+            bindings.hasHttp2Import = true;
+            const cb = node.arguments[0];
+            if (
+              cb &&
+              (cb.type === 'ArrowFunctionExpression' ||
+                cb.type === 'FunctionExpression')
+            ) {
+              const cbScope = functionScopes.get(cb);
+              const param0 = cb.params[0];
+              if (param0?.type === 'Identifier') {
+                if (cbScope?.bindings.get(param0.name)?.kind !== 'http2-namespace') {
+                  updateBinding(cbScope, param0.name, { kind: 'http2-namespace' });
+                  changed = true;
+                }
+              } else if (param0?.type === 'ObjectPattern') {
+                for (const prop of param0.properties) {
+                  if (prop.type !== 'Property') continue;
+                  const keyName = getPropertyName(prop.key, prop.computed);
+                  if (keyName && prop.value?.type === 'Identifier') {
+                    if (cbScope?.bindings.get(prop.value.name)?.kind !== 'http2-named-import') {
+                      updateBinding(cbScope, prop.value.name, {
+                        kind: 'http2-named-import',
+                        imported: keyName,
+                      });
+                      changed = true;
+                    }
+                  }
+                }
+              }
+            }
+            return;
+          }
+        }
+
         // Inline array iteration on proven dirent arrays.
         if (
           ARRAY_ELEMENT_METHODS.has(method) &&
@@ -1560,6 +1688,10 @@ function analyzeNodeBindings(ast) {
               ) {
                 updateBinding(handlerScope, p.name, { kind: 'dirent' });
                 changed = true;
+              } else if (p?.type === 'ObjectPattern') {
+                if (recordDirentDestructuredPath(p, direntDestructuredPathProps)) {
+                  changed = true;
+                }
               }
             }
           }
@@ -1642,6 +1774,10 @@ function analyzeNodeBindings(ast) {
             updateBinding(targetScope, declarator.id.name, { kind: 'dirent' });
             changed = true;
           }
+        } else if (declarator?.id?.type === 'ObjectPattern') {
+          if (recordDirentDestructuredPath(declarator.id, direntDestructuredPathProps)) {
+            changed = true;
+          }
         }
       } else if (node.left?.type === 'Identifier') {
         const existing = outerScope?.lookup(node.left.name);
@@ -1655,9 +1791,13 @@ function analyzeNodeBindings(ast) {
     return changed;
   }
 
-  // Initial local provenance passes.
+  // Initial local provenance passes (run a second round when callbacks such as
+  // dynamic `import('node:http2').then((http2) => ...)` introduce bindings).
   applyDeclaratorProvenance();
-  applyCallAndLoopProvenance();
+  if (applyCallAndLoopProvenance()) {
+    applyDeclaratorProvenance();
+    applyCallAndLoopProvenance();
+  }
 
   // Pass 4: Collect all references to file-local functions once.
   if (localFunctions.length > 0) {
@@ -1796,20 +1936,26 @@ function analyzeNodeBindings(ast) {
           fnInfo.arrayCallbackUses.length > 0 &&
           fnInfo.calls.length === 0 &&
           !fnInfo.http2StreamListenerUse &&
-          !fnInfo.errorFirstCallbackUse &&
-          fnInfo.fnNode.params[0]?.type === 'Identifier'
+          !fnInfo.errorFirstCallbackUse
         ) {
           const allDirentArrays = fnInfo.arrayCallbackUses.every((use) =>
             isDirentArrayExpr(use.arrayExpr, use.scope),
           );
           if (allDirentArrays) {
-            const pName = fnInfo.fnNode.params[0].name;
-            if (fnScope.bindings.get(pName)?.kind !== 'dirent') {
-              updateBinding(fnScope, pName, {
-                kind: 'dirent',
-                fromNamedCallback: true,
-              });
-              changed = true;
+            const p0 = fnInfo.fnNode.params[0];
+            if (p0?.type === 'Identifier') {
+              const pName = p0.name;
+              if (fnScope.bindings.get(pName)?.kind !== 'dirent') {
+                updateBinding(fnScope, pName, {
+                  kind: 'dirent',
+                  fromNamedCallback: true,
+                });
+                changed = true;
+              }
+            } else if (p0?.type === 'ObjectPattern') {
+              if (recordDirentDestructuredPath(p0, direntDestructuredPathProps)) {
+                changed = true;
+              }
             }
           }
         }
@@ -1955,6 +2101,30 @@ const dep0178DirentPathRule = {
             message: isConfirmedDirent
               ? 'Confirmed fs.Dirent .path access. Replace with .parentPath.'
               : 'Potential fs.Dirent .path access. Receiver type cannot be proven statically; if this is an fs.Dirent instance, use .parentPath.',
+          }),
+        );
+      },
+
+      Property(node) {
+        if (!bindings.direntDestructuredPathProps.has(node)) {
+          return;
+        }
+        context.report(
+          createFinding({
+            ruleId: dep0178DirentPathRule.id,
+            title: dep0178DirentPathRule.title,
+            status: dep0178DirentPathRule.status,
+            severity: SEVERITY.ERROR,
+            version: dep0178DirentPathRule.version,
+            filePath: context.filePath,
+            line: node.loc.start.line,
+            column: node.loc.start.column + 1,
+            matchedCode: context.getSnippet(node),
+            suggestedReplacement: 'parentPath',
+            sourceUrl: dep0178DirentPathRule.sourceUrl,
+            confidence: CONFIDENCE.CONFIRMED,
+            message:
+              'Confirmed fs.Dirent destructured path property access. Replace with parentPath.',
           }),
         );
       },
@@ -2122,12 +2292,28 @@ const dep0194Http2PriorityRule = {
         }
 
         // 3. session.request(headers, { priority: ... } | optsVar)
+        //    Also detects non-string `priority` signaling option placed in the
+        //    first headers/options argument when HTTP/2 context is established
+        //    (ignoring RFC 9218 string HTTP `priority: 'u=3, i'` header values).
         if (methodName === 'request') {
-          const priorityMatch = resolvePriorityOption(
+          let priorityMatch = resolvePriorityOption(
             node.arguments[1],
             scope,
             bindings,
           );
+          if (!priorityMatch) {
+            const firstArgMatch = resolvePriorityOption(
+              node.arguments[0],
+              scope,
+              bindings,
+            );
+            const isRfc9218HeaderString =
+              firstArgMatch?.priorityProp?.value?.type === 'Literal' &&
+              typeof firstArgMatch.priorityProp.value.value === 'string';
+            if (firstArgMatch && !isRfc9218HeaderString) {
+              priorityMatch = firstArgMatch;
+            }
+          }
           if (!priorityMatch) {
             return;
           }

@@ -702,3 +702,129 @@ describe('Phase 15 - opendir/Dir provenance, multi-hop Dirent chains, wrapped HT
     );
   });
 });
+
+describe('Phase 18 - chained array filter, destructured Dirent, 1st-arg HTTP/2 priority, and dynamic import', () => {
+  it('preserves Dirent provenance across filter/slice chains but not across map or unknown arrays', async () => {
+    const code = [
+      "import fs from 'node:fs/promises';",
+      'export async function run(dir, unknownArray) {',
+      '  const dirents = await fs.readdir(dir, { withFileTypes: true });',
+      '  const a = dirents.filter((e) => e.isFile()).map((file) => file.path?.split("/"));',
+      '  const b = dirents.slice(0, 5).filter(Boolean).map((item) => item.path);',
+      '  const c = dirents.map((e) => ({ path: e.name })).filter(Boolean).map((x) => x.path);',
+      '  const d = unknownArray.filter((e) => e.isFile()).map((e) => e.path);',
+      '  return [a, b, c, d];',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'chained-dirent.mjs');
+    assert.equal(error, null);
+    // Line 6: `.map(() => ({ ... })).filter(Boolean)` is a proven plain object array,
+    // so `x.path` is suppressed cleanly (never confirmed, not even potential noise).
+    // Line 7: `unknownArray` has no provenance, so it remains potential.
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '4:DEP0178:confirmed',
+        '5:DEP0178:confirmed',
+        '7:DEP0178:potential',
+      ],
+    );
+  });
+
+  it('detects destructured path on proven Dirent bindings and ignores arbitrary or exported destructuring', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      'function localFmt({ name, path }) { return `${path}/${name}`; }',
+      'export function exportedFmt({ path }) { return path; }',
+      'function mixedFmt({ path }) { return path; }',
+      'export function run(dir, unknownArr) {',
+      '  const dirents = fs.readdirSync(dir, { withFileTypes: true });',
+      '  dirents.forEach(({ name, path }) => console.log(name, path));',
+      '  for (const { path: p } of dirents) console.log(p);',
+      '  const d = fs.opendirSync(dir).readSync();',
+      '  const { path: dp } = d;',
+      '  const config = { path: "/tmp" };',
+      '  const { path: cfgPath } = config;',
+      '  unknownArr.forEach(({ path }) => console.log(path));',
+      '  return [dirents.map(localFmt), dirents.map(exportedFmt), dirents.map(mixedFmt), unknownArr.map(mixedFmt), dp, cfgPath];',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'destructured-dirent.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '2:DEP0178:confirmed',
+        '7:DEP0178:confirmed',
+        '8:DEP0178:confirmed',
+        '10:DEP0178:confirmed',
+      ],
+    );
+  });
+
+  it('detects DEP0194 non-string priority option in first arg of session.request() while ignoring RFC 9218 string headers and non-HTTP/2 calls', async () => {
+    const code = [
+      "import http2 from 'node:http2';",
+      'export function send(url, otherApi) {',
+      '  const session = http2.connect(url);',
+      "  session.request({ ':path': '/api/data', priority: { weight: 32 } });",
+      "  session.request({ ':path': '/rfc9218', priority: 'u=3, i' });",
+      '  const hdrs = { ":path": "/indirect", priority: { weight: 8 } };',
+      '  session.request(hdrs);',
+      '  otherApi.request({ priority: { weight: 32 } });',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'h2-first-arg.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '4:DEP0194:confirmed',
+        '7:DEP0194:confirmed',
+        '8:DEP0194:potential',
+      ],
+    );
+  });
+
+  it('tracks dynamic import("node:http2") via .then() and await without treating unrelated dynamic imports as HTTP/2', async () => {
+    const code = [
+      "import('node:http2').then((http2) => {",
+      "  const session = http2.connect('https://example.com');",
+      '  session.settings({ enablePush: true, priority: { weight: 16 } });',
+      '});',
+      'export async function viaAwait() {',
+      "  const h2 = await import('node:http2');",
+      "  const client = h2.connect('https://example.com');",
+      '  client.settings({ priority: true });',
+      '}',
+      "import('node:http2').then(({ connect }) => {",
+      "  const s = connect('https://example.com');",
+      '  s.settings({ priority: { weight: 8 } });',
+      '});',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'dynamic-h2.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '3:DEP0194:confirmed',
+        '8:DEP0194:confirmed',
+        '12:DEP0194:confirmed',
+      ],
+    );
+
+    const unrelated = [
+      "import('./not-http2.js').then((http2) => {",
+      "  const s = http2.connect('https://example.com');",
+      '  s.settings({ priority: { weight: 8 } });',
+      '});',
+    ].join('\n');
+    const unrelatedRes = await scanSnippet(unrelated, 'dynamic-other.mjs');
+    assert.equal(unrelatedRes.error, null);
+    assert.equal(unrelatedRes.findings.length, 0);
+  });
+});
