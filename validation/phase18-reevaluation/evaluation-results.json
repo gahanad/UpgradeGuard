@@ -1,0 +1,805 @@
+{
+  "generatedAt": "2026-12-27T12:18:29.819Z",
+  "nodeVersion": "v24.18.0",
+  "results": [
+    {
+      "name": "Phase 12 synthetic (30 examples)",
+      "filesScanned": 12,
+      "parseErrors": 0,
+      "rawFindings": 15,
+      "unmatchedFindings": [],
+      "baselineOverall": {
+        "total": 30,
+        "positives": 13,
+        "negatives": 17,
+        "tp": 13,
+        "fp": 0,
+        "tn": 17,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "potentialSeparately": {
+          "potentialOnPositive": 0,
+          "potentialOnNegative": 2,
+          "totalPotential": 2
+        }
+      },
+      "baselinePerRule": {
+        "DEP0178": {
+          "total": 7,
+          "positives": 3,
+          "negatives": 4,
+          "tp": 3,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 2,
+            "totalPotential": 2
+          }
+        },
+        "DEP0100": {
+          "total": 8,
+          "positives": 3,
+          "negatives": 5,
+          "tp": 3,
+          "fp": 0,
+          "tn": 5,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 7,
+          "positives": 3,
+          "negatives": 4,
+          "tp": 3,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 8,
+          "positives": 4,
+          "negatives": 4,
+          "tp": 4,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "afterOverall": {
+        "total": 30,
+        "positives": 13,
+        "negatives": 17,
+        "ambiguous": 0,
+        "tp": 13,
+        "fp": 0,
+        "tn": 17,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "potentialSeparately": {
+          "potentialOnPositive": 0,
+          "potentialOnNegative": 2,
+          "totalPotential": 2
+        }
+      },
+      "afterPerRule": {
+        "DEP0178": {
+          "total": 7,
+          "positives": 3,
+          "negatives": 4,
+          "ambiguous": 0,
+          "tp": 3,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 2,
+            "totalPotential": 2
+          }
+        },
+        "DEP0100": {
+          "total": 8,
+          "positives": 3,
+          "negatives": 5,
+          "ambiguous": 0,
+          "tp": 3,
+          "fp": 0,
+          "tn": 5,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 7,
+          "positives": 3,
+          "negatives": 4,
+          "ambiguous": 0,
+          "tp": 3,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 8,
+          "positives": 4,
+          "negatives": 4,
+          "ambiguous": 0,
+          "tp": 4,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "changed": []
+    },
+    {
+      "name": "Phase 14 real-world (71 examples)",
+      "filesScanned": 18,
+      "parseErrors": 0,
+      "rawFindings": 34,
+      "unmatchedFindings": [],
+      "baselineOverall": {
+        "total": 71,
+        "positives": 27,
+        "negatives": 44,
+        "tp": 26,
+        "fp": 0,
+        "tn": 44,
+        "fn": 1,
+        "precision": 1,
+        "recall": 0.963,
+        "f1": 0.9812,
+        "potentialSeparately": {
+          "potentialOnPositive": 1,
+          "potentialOnNegative": 7,
+          "totalPotential": 8
+        }
+      },
+      "baselinePerRule": {
+        "DEP0178": {
+          "total": 40,
+          "positives": 2,
+          "negatives": 38,
+          "tp": 1,
+          "fp": 0,
+          "tn": 38,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.5,
+          "f1": 0.6667,
+          "potentialSeparately": {
+            "potentialOnPositive": 1,
+            "potentialOnNegative": 7,
+            "totalPotential": 8
+          }
+        },
+        "DEP0100": {
+          "total": 4,
+          "positives": 3,
+          "negatives": 1,
+          "tp": 3,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 6,
+          "positives": 5,
+          "negatives": 1,
+          "tp": 5,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 21,
+          "positives": 17,
+          "negatives": 4,
+          "tp": 17,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "afterOverall": {
+        "total": 71,
+        "positives": 27,
+        "negatives": 44,
+        "ambiguous": 0,
+        "tp": 26,
+        "fp": 0,
+        "tn": 44,
+        "fn": 1,
+        "precision": 1,
+        "recall": 0.963,
+        "f1": 0.9812,
+        "potentialSeparately": {
+          "potentialOnPositive": 1,
+          "potentialOnNegative": 7,
+          "totalPotential": 8
+        }
+      },
+      "afterPerRule": {
+        "DEP0178": {
+          "total": 40,
+          "positives": 2,
+          "negatives": 38,
+          "ambiguous": 0,
+          "tp": 1,
+          "fp": 0,
+          "tn": 38,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.5,
+          "f1": 0.6667,
+          "potentialSeparately": {
+            "potentialOnPositive": 1,
+            "potentialOnNegative": 7,
+            "totalPotential": 8
+          }
+        },
+        "DEP0100": {
+          "total": 4,
+          "positives": 3,
+          "negatives": 1,
+          "ambiguous": 0,
+          "tp": 3,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 6,
+          "positives": 5,
+          "negatives": 1,
+          "ambiguous": 0,
+          "tp": 5,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 21,
+          "positives": 17,
+          "negatives": 4,
+          "ambiguous": 0,
+          "tp": 17,
+          "fp": 0,
+          "tn": 4,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "changed": []
+    },
+    {
+      "name": "Phase 16 negative holdout (25 examples)",
+      "filesScanned": 23,
+      "parseErrors": 0,
+      "rawFindings": 12,
+      "unmatchedFindings": [],
+      "baselineOverall": {
+        "total": 25,
+        "positives": 0,
+        "negatives": 25,
+        "ambiguous": 0,
+        "tp": 0,
+        "fp": 0,
+        "tn": 25,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "potentialSeparately": {
+          "potentialOnPositive": 0,
+          "potentialOnNegative": 12,
+          "totalPotential": 12
+        }
+      },
+      "baselinePerRule": {
+        "DEP0178": {
+          "total": 24,
+          "positives": 0,
+          "negatives": 24,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 24,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 12,
+            "totalPotential": 12
+          }
+        },
+        "DEP0100": {
+          "total": 0,
+          "positives": 0,
+          "negatives": 0,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 1,
+          "positives": 0,
+          "negatives": 1,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 0,
+          "positives": 0,
+          "negatives": 0,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "afterOverall": {
+        "total": 25,
+        "positives": 0,
+        "negatives": 25,
+        "ambiguous": 0,
+        "tp": 0,
+        "fp": 0,
+        "tn": 25,
+        "fn": 0,
+        "precision": null,
+        "recall": null,
+        "f1": null,
+        "potentialSeparately": {
+          "potentialOnPositive": 0,
+          "potentialOnNegative": 12,
+          "totalPotential": 12
+        }
+      },
+      "afterPerRule": {
+        "DEP0178": {
+          "total": 24,
+          "positives": 0,
+          "negatives": 24,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 24,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 12,
+            "totalPotential": 12
+          }
+        },
+        "DEP0100": {
+          "total": 0,
+          "positives": 0,
+          "negatives": 0,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 1,
+          "positives": 0,
+          "negatives": 1,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 1,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 0,
+          "positives": 0,
+          "negatives": 0,
+          "ambiguous": 0,
+          "tp": 0,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "changed": []
+    },
+    {
+      "name": "Phase 17 positive holdout (64 examples — NO LONGER INDEPENDENT)",
+      "filesScanned": 48,
+      "parseErrors": 0,
+      "rawFindings": 37,
+      "unmatchedFindings": [],
+      "baselineOverall": {
+        "total": 64,
+        "positives": 37,
+        "negatives": 22,
+        "ambiguous": 5,
+        "tp": 32,
+        "fp": 0,
+        "tn": 22,
+        "fn": 5,
+        "precision": 1,
+        "recall": 0.8649,
+        "f1": 0.9276,
+        "potentialSeparately": {
+          "potentialOnPositive": 2,
+          "potentialOnNegative": 0,
+          "totalPotential": 2
+        }
+      },
+      "baselinePerRule": {
+        "DEP0178": {
+          "total": 13,
+          "positives": 8,
+          "negatives": 5,
+          "ambiguous": 0,
+          "tp": 5,
+          "fp": 0,
+          "tn": 5,
+          "fn": 3,
+          "precision": 1,
+          "recall": 0.625,
+          "f1": 0.7692,
+          "potentialSeparately": {
+            "potentialOnPositive": 2,
+            "potentialOnNegative": 0,
+            "totalPotential": 2
+          }
+        },
+        "DEP0100": {
+          "total": 16,
+          "positives": 5,
+          "negatives": 6,
+          "ambiguous": 5,
+          "tp": 5,
+          "fp": 0,
+          "tn": 6,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 11,
+          "positives": 6,
+          "negatives": 5,
+          "ambiguous": 0,
+          "tp": 4,
+          "fp": 0,
+          "tn": 5,
+          "fn": 2,
+          "precision": 1,
+          "recall": 0.6667,
+          "f1": 0.8,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 24,
+          "positives": 18,
+          "negatives": 6,
+          "ambiguous": 0,
+          "tp": 18,
+          "fp": 0,
+          "tn": 6,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "afterOverall": {
+        "total": 64,
+        "positives": 37,
+        "negatives": 22,
+        "ambiguous": 5,
+        "tp": 37,
+        "fp": 0,
+        "tn": 22,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1,
+        "potentialSeparately": {
+          "potentialOnPositive": 0,
+          "potentialOnNegative": 0,
+          "totalPotential": 0
+        }
+      },
+      "afterPerRule": {
+        "DEP0178": {
+          "total": 13,
+          "positives": 8,
+          "negatives": 5,
+          "ambiguous": 0,
+          "tp": 8,
+          "fp": 0,
+          "tn": 5,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0100": {
+          "total": 16,
+          "positives": 5,
+          "negatives": 6,
+          "ambiguous": 5,
+          "tp": 5,
+          "fp": 0,
+          "tn": 6,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0194": {
+          "total": 11,
+          "positives": 6,
+          "negatives": 5,
+          "ambiguous": 0,
+          "tp": 6,
+          "fp": 0,
+          "tn": 5,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        },
+        "DEP0176": {
+          "total": 24,
+          "positives": 18,
+          "negatives": 6,
+          "ambiguous": 0,
+          "tp": 18,
+          "fp": 0,
+          "tn": 6,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
+          "potentialSeparately": {
+            "potentialOnPositive": 0,
+            "potentialOnNegative": 0,
+            "totalPotential": 0
+          }
+        }
+      },
+      "changed": [
+        {
+          "id": "PH-DEP0178-P2",
+          "file": "aziontech-lib/packages/builder/src/polyfills/azion/storage/context/storage.context.js",
+          "line": 95,
+          "ruleId": "DEP0178",
+          "before": "potential",
+          "after": "confirmed"
+        },
+        {
+          "id": "PH-DEP0178-P5",
+          "file": "userland-migrations/recipes/dirent-path-to-parent-path/tests/03/input.js",
+          "line": 6,
+          "ruleId": "DEP0178",
+          "before": "no_detection",
+          "after": "confirmed"
+        },
+        {
+          "id": "PH-DEP0178-P8",
+          "file": "userland-migrations/recipes/dirent-path-to-parent-path/tests/06/input.js",
+          "line": 8,
+          "ruleId": "DEP0178",
+          "before": "potential",
+          "after": "confirmed"
+        },
+        {
+          "id": "PH-DEP0194-P2",
+          "file": "userland-migrations/recipes/http2-priority-signaling/tests/case2-request-priority/input.js",
+          "line": 5,
+          "ruleId": "DEP0194",
+          "before": "no_detection",
+          "after": "confirmed"
+        },
+        {
+          "id": "PH-DEP0194-P5",
+          "file": "userland-migrations/recipes/http2-priority-signaling/tests/case5-dynamic-import/input.mjs",
+          "line": 5,
+          "ruleId": "DEP0194",
+          "before": "no_detection",
+          "after": "confirmed"
+        }
+      ]
+    }
+  ]
+}
