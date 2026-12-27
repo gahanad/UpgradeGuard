@@ -1,0 +1,238 @@
+{
+  "generatedAt": "2026-12-27T12:42:22.305Z",
+  "environment": {
+    "os": "win32 10.0.26300",
+    "activeNodeVersion": "v24.18.0",
+    "sourceNodeVersion": "22.19.0",
+    "targetNodeVersion": "24.18.0",
+    "chromaAvailable": true,
+    "isolatedChromaCollection": "upgradeguard_e2e_test_knowledge",
+    "llmMode": "deterministic-mock-provider"
+  },
+  "fixtures": [
+    "01-single-dep0176",
+    "02-multiple-findings",
+    "03-clean-project",
+    "04-failing-baseline",
+    "05-failing-candidate",
+    "06-stale-source"
+  ],
+  "summary": {
+    "total": 19,
+    "passed": 17,
+    "failed": 0,
+    "skipped": 1,
+    "unsupported": 1
+  },
+  "results": [
+    {
+      "id": "E2E-01",
+      "category": "full-workflow",
+      "title": "Analyze single-finding fixture with RAG (isolated collection) + deps + mocked LLM",
+      "status": "passed",
+      "durationMs": 556,
+      "details": {
+        "findings": 1,
+        "ragStatus": "ok",
+        "aiStatus": "invalid",
+        "dependencyFindings": 0
+      }
+    },
+    {
+      "id": "E2E-02",
+      "category": "full-workflow",
+      "title": "Generate fix proposal, approve, and verify decision preserved on re-run",
+      "status": "passed",
+      "durationMs": 70,
+      "details": {
+        "proposalId": "prop-b171b1e9f5d9"
+      }
+    },
+    {
+      "id": "E2E-03",
+      "category": "full-workflow",
+      "title": "Apply approved patch to isolated working copy while original remains unchanged",
+      "status": "passed",
+      "durationMs": 65,
+      "details": {
+        "workingCopyPath": "C:\\temp\\upgradeguard-e2e-hxMNY0\\01-workspaces\\copy-2026-12-27T12-41-56-942Z-b2786b7e"
+      }
+    },
+    {
+      "id": "E2E-04",
+      "category": "full-workflow",
+      "title": "Runtime verification on real Node.js 22.19.0 (baseline) vs 24.18.0 (candidate)",
+      "status": "passed",
+      "durationMs": 2470,
+      "details": {
+        "outcome": "PASS",
+        "baselineNode": "22.19.0",
+        "candidateNode": "24.18.0"
+      }
+    },
+    {
+      "id": "E2E-05",
+      "category": "full-workflow",
+      "title": "apply-final without --confirm returns plan-only and leaves original unchanged",
+      "status": "passed",
+      "durationMs": 33,
+      "details": {
+        "confirmationRequired": true
+      }
+    },
+    {
+      "id": "E2E-06",
+      "category": "full-workflow",
+      "title": "apply-final with --confirm backs up, verifies, patches original, and verifies hashes",
+      "status": "passed",
+      "durationMs": 28,
+      "details": {
+        "backupDir": "C:\\temp\\upgradeguard-e2e-hxMNY0\\01-backups\\backup-2026-12-27T12-41-59-509Z-33e29dd6",
+        "finalHash": "cefc068d041ed9727603c6b2600d2ca8b4d65c39d675ad3b49664c283540e190"
+      }
+    },
+    {
+      "id": "E2E-07",
+      "category": "scenarios",
+      "title": "Clean project yields 0 scanner findings and 0 proposals",
+      "status": "passed",
+      "durationMs": 32,
+      "details": {
+        "findings": 0,
+        "proposals": 0
+      }
+    },
+    {
+      "id": "E2E-08",
+      "category": "approval-workflow",
+      "title": "Multi-finding selective approve/reject/pending + needs_review gating",
+      "status": "passed",
+      "durationMs": 1716,
+      "details": {
+        "applied": 1,
+        "skippedNonApproved": true
+      }
+    },
+    {
+      "id": "E2E-09",
+      "category": "runtime-gates",
+      "title": "Failing baseline produces EXISTING_FAILURE and blocks apply-final",
+      "status": "passed",
+      "durationMs": 2060,
+      "details": {
+        "outcome": "EXISTING_FAILURE",
+        "finalStatus": "blocked"
+      }
+    },
+    {
+      "id": "E2E-10",
+      "category": "runtime-gates",
+      "title": "Failing candidate on Node 24 produces REGRESSION and blocks apply-final",
+      "status": "passed",
+      "durationMs": 2219,
+      "details": {
+        "outcome": "REGRESSION",
+        "finalStatus": "blocked"
+      }
+    },
+    {
+      "id": "E2E-11",
+      "category": "runtime-gates",
+      "title": "Tampered, malformed, wrong-project, wrong-copy, and non-exact-version reports are blocked",
+      "status": "passed",
+      "durationMs": 109,
+      "details": {
+        "blockedAll": 5
+      }
+    },
+    {
+      "id": "E2E-12",
+      "category": "rollback-and-safety",
+      "title": "Stale source edited after verification blocks apply-final and preserves edit",
+      "status": "passed",
+      "durationMs": 2817,
+      "details": {
+        "blockedStale": true,
+        "editPreserved": true
+      }
+    },
+    {
+      "id": "E2E-13",
+      "category": "rollback-and-safety",
+      "title": "Backup write failure & verification mismatch prevent any original modification",
+      "status": "passed",
+      "durationMs": 2697,
+      "details": {
+        "writeFailBlocked": true,
+        "verifyMismatchBlocked": true
+      }
+    },
+    {
+      "id": "E2E-14",
+      "category": "rollback-and-safety",
+      "title": "Post-application verification failure triggers rollback and restores exact SHA-256",
+      "status": "passed",
+      "durationMs": 2783,
+      "details": {
+        "rollbackStatus": "verified_restored",
+        "restoredHashMatches": true
+      }
+    },
+    {
+      "id": "E2E-15",
+      "category": "security",
+      "title": "Path traversal and absolute paths rejected in apply-approved",
+      "status": "passed",
+      "durationMs": 62,
+      "details": {
+        "traversalBlocked": true,
+        "absoluteBlocked": true
+      }
+    },
+    {
+      "id": "E2E-16",
+      "category": "security",
+      "title": "Symlink escape check inside temp dir",
+      "status": "skipped",
+      "durationMs": 17,
+      "reason": "OS refused symlink creation without elevated privilege: EPERM"
+    },
+    {
+      "id": "E2E-17",
+      "category": "cli",
+      "title": "CLI scan, unknown command, missing args, invalid proposal ID, and invalid Node version",
+      "status": "passed",
+      "durationMs": 6169,
+      "details": {
+        "scanExit": 0,
+        "unknownExit": 1,
+        "badApproveExit": 1,
+        "nonExactVerifyOutcome": "INCONCLUSIVE"
+      }
+    },
+    {
+      "id": "E2E-18",
+      "category": "cli",
+      "title": "CLI analyze --no-ai works without API key or ChromaDB failure crashing process",
+      "status": "passed",
+      "durationMs": 1974,
+      "details": {
+        "exitCode": 0
+      }
+    },
+    {
+      "id": "E2E-ARCH-01",
+      "category": "architecture",
+      "title": "Single-command end-to-end upgrade orchestrator CLI",
+      "status": "unsupported",
+      "durationMs": 0,
+      "reason": "Current CLI design requires sequential manual commands: scan/analyze -> proposals -> approve/reject -> apply-approved -> verify -> apply-final --confirm. No single orchestrator subcommand exists."
+    }
+  ],
+  "limitations": [
+    "Full upgrade workflow requires multiple manual CLI commands (no single orchestrator command exists).",
+    "Runtime verification executes child processes with child_process.spawn without OS-level container/VM sandboxing.",
+    "Gemini LLM analysis used a deterministic mock provider so tests do not require live API keys or incur rate limits.",
+    "Live network npm ci dependency installation inside external projects was not tested (fixtures have zero npm dependencies)."
+  ]
+}

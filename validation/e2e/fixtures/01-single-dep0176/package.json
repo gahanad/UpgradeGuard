@@ -1,0 +1,11 @@
+{
+  "name": "e2e-single-dep0176",
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

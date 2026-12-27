@@ -1,0 +1,11 @@
+{
+  "name": "e2e-failing-candidate",
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
