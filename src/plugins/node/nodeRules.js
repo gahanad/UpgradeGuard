@@ -11,6 +11,13 @@ const FS_PROMISES_MODULE_SPECIFIERS = new Set(['fs/promises', 'node:fs/promises'
 const HTTP2_MODULE_SPECIFIERS = new Set(['http2', 'node:http2']);
 const PROCESS_MODULE_SPECIFIERS = new Set(['process', 'node:process']);
 const FS_ACCESS_CONSTANTS = new Set(['F_OK', 'R_OK', 'W_OK', 'X_OK']);
+const HTTP2_PSEUDO_HEADERS = new Set([
+  ':path',
+  ':method',
+  ':scheme',
+  ':authority',
+  ':status',
+]);
 const STREAM_NAME_PATTERN = /^(h2|http2|client|server|req)?stream$/i;
 const ARRAY_ELEMENT_METHODS = new Set([
   'forEach',
@@ -19,9 +26,76 @@ const ARRAY_ELEMENT_METHODS = new Set([
   'find',
   'some',
   'every',
+  'sort',
 ]);
+const CALLBACK_WRAPPERS = new Set([
+  'mustCall',
+  'mustCallAtLeast',
+  'mustSucceed',
+]);
+const FS_ERROR_FIRST_METHODS = new Set([
+  'access',
+  'stat',
+  'lstat',
+  'fstat',
+  'open',
+  'opendir',
+  'readFile',
+  'writeFile',
+  'appendFile',
+  'readdir',
+  'mkdir',
+  'rmdir',
+  'rm',
+  'unlink',
+  'rename',
+  'copyFile',
+  'chmod',
+  'chown',
+  'realpath',
+  'readlink',
+  'symlink',
+  'link',
+  'truncate',
+]);
+const MAX_PROPAGATION_ROUNDS = 3;
 
 const bindingsCache = new WeakMap();
+
+class Scope {
+  constructor(kind, parent = null) {
+    this.kind = kind; // 'module' | 'function' | 'block' | 'catch'
+    this.parent = parent;
+    this.bindings = new Map();
+  }
+
+  define(name, info) {
+    this.bindings.set(name, info);
+  }
+
+  lookup(name) {
+    let current = this;
+    while (current) {
+      if (current.bindings.has(name)) {
+        return current.bindings.get(name);
+      }
+      current = current.parent;
+    }
+    return null;
+  }
+
+  nearestFunctionOrModule() {
+    let current = this;
+    while (
+      current &&
+      current.kind !== 'function' &&
+      current.kind !== 'module'
+    ) {
+      current = current.parent;
+    }
+    return current || this;
+  }
+}
 
 /**
  * Resolve a static property name from a MemberExpression or ObjectPattern Property.
@@ -56,6 +130,49 @@ function unwrapAwait(node) {
   return unwrapChain(current);
 }
 
+function isFunctionNode(node) {
+  return (
+    node &&
+    (node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression')
+  );
+}
+
+function collectPatternIdentifiers(pattern, out = []) {
+  if (!pattern) {
+    return out;
+  }
+  switch (pattern.type) {
+    case 'Identifier':
+      out.push(pattern.name);
+      break;
+    case 'AssignmentPattern':
+      collectPatternIdentifiers(pattern.left, out);
+      break;
+    case 'RestElement':
+      collectPatternIdentifiers(pattern.argument, out);
+      break;
+    case 'ArrayPattern':
+      for (const el of pattern.elements) {
+        if (el) collectPatternIdentifiers(el, out);
+      }
+      break;
+    case 'ObjectPattern':
+      for (const prop of pattern.properties) {
+        if (prop.type === 'Property') {
+          collectPatternIdentifiers(prop.value, out);
+        } else if (prop.type === 'RestElement') {
+          collectPatternIdentifiers(prop.argument, out);
+        }
+      }
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
 function hasWithFileTypesTrue(optionsNode) {
   if (!optionsNode || optionsNode.type !== 'ObjectExpression') {
     return false;
@@ -76,28 +193,59 @@ function hasWithFileTypesTrue(optionsNode) {
   return false;
 }
 
-function isFsPromisesObject(node, bindings) {
+function isFsObject(node, scope, { requireExplicitBinding = false } = {}) {
+  if (!node || node.type !== 'Identifier') {
+    return false;
+  }
+  const binding = scope ? scope.lookup(node.name) : null;
+  if (binding) {
+    return binding.kind === 'fs-namespace';
+  }
+  return !requireExplicitBinding && node.name === 'fs';
+}
+
+function isFsPromisesObject(node, scope) {
   const target = unwrapChain(node);
   if (!target) {
     return false;
   }
-  if (
-    target.type === 'Identifier' &&
-    bindings.fsPromisesNamespaces.has(target.name)
-  ) {
-    return true;
+  if (target.type === 'Identifier') {
+    const binding = scope ? scope.lookup(target.name) : null;
+    return binding?.kind === 'fs-promises-namespace';
   }
   if (
     target.type === 'MemberExpression' &&
     getPropertyName(target.property, target.computed) === 'promises' &&
-    isFsObject(target.object, bindings)
+    isFsObject(target.object, scope)
   ) {
     return true;
   }
   return false;
 }
 
-function isDirentReaddirCall(node, bindings) {
+function isHttp2Object(node, scope) {
+  if (!node || node.type !== 'Identifier') {
+    return false;
+  }
+  const binding = scope ? scope.lookup(node.name) : null;
+  if (binding) {
+    return binding.kind === 'http2-namespace';
+  }
+  return node.name === 'http2';
+}
+
+function isProcessObject(node, scope) {
+  if (!node || node.type !== 'Identifier') {
+    return false;
+  }
+  const binding = scope ? scope.lookup(node.name) : null;
+  if (binding) {
+    return binding.kind === 'process-namespace';
+  }
+  return node.name === 'process';
+}
+
+function isDirentReaddirCall(node, scope) {
   const target = unwrapAwait(node);
   if (!target || target.type !== 'CallExpression') {
     return false;
@@ -108,16 +256,17 @@ function isDirentReaddirCall(node, bindings) {
 
   const callee = unwrapChain(target.callee);
   if (callee.type === 'Identifier') {
-    return bindings.readdirAliases.has(callee.name);
+    const binding = scope ? scope.lookup(callee.name) : null;
+    return binding?.kind === 'readdir-alias';
   }
 
   if (callee.type === 'MemberExpression') {
     const methodName = getPropertyName(callee.property, callee.computed);
     if (methodName === 'readdirSync' || methodName === 'readdir') {
-      if (isFsObject(callee.object, bindings)) {
+      if (isFsObject(callee.object, scope)) {
         return true;
       }
-      if (methodName === 'readdir' && isFsPromisesObject(callee.object, bindings)) {
+      if (methodName === 'readdir' && isFsPromisesObject(callee.object, scope)) {
         return true;
       }
     }
@@ -126,23 +275,251 @@ function isDirentReaddirCall(node, bindings) {
   return false;
 }
 
-function isDirentReceiver(node, bindings) {
-  const target = unwrapChain(node);
+function isOpendirCall(node, scope) {
+  const target = unwrapAwait(node);
+  if (!target || target.type !== 'CallExpression') {
+    return false;
+  }
+  const callee = unwrapChain(target.callee);
+  if (callee.type === 'Identifier') {
+    const binding = scope ? scope.lookup(callee.name) : null;
+    return binding?.kind === 'opendir-alias';
+  }
+  if (callee.type === 'MemberExpression') {
+    const methodName = getPropertyName(callee.property, callee.computed);
+    if (methodName === 'opendirSync' || methodName === 'opendir') {
+      if (isFsObject(callee.object, scope)) {
+        return true;
+      }
+      if (methodName === 'opendir' && isFsPromisesObject(callee.object, scope)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isFsDirExpr(node, scope) {
+  const target = unwrapAwait(node);
   if (!target) {
     return false;
   }
-  if (target.type === 'Identifier' && bindings.direntVars.has(target.name)) {
+  if (target.type === 'Identifier') {
+    return scope?.lookup(target.name)?.kind === 'fs-dir';
+  }
+  if (isOpendirCall(target, scope)) {
+    return true;
+  }
+  if (target.type === 'CallExpression' && target.callee.type === 'Identifier') {
+    const fnBinding = scope?.lookup(target.callee.name);
+    if (fnBinding?.kind === 'local-function' && fnBinding.returnsFsDir) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isDirReadCall(node, scope) {
+  const target = unwrapAwait(node);
+  if (!target || target.type !== 'CallExpression') {
+    return false;
+  }
+  const callee = unwrapChain(target.callee);
+  if (callee.type !== 'MemberExpression') {
+    return false;
+  }
+  const methodName = getPropertyName(callee.property, callee.computed);
+  if (methodName !== 'readSync' && methodName !== 'read') {
+    return false;
+  }
+  return isFsDirExpr(callee.object, scope);
+}
+
+function isDirentArrayExpr(node, scope) {
+  const target = unwrapAwait(node);
+  if (!target) {
+    return false;
+  }
+  if (target.type === 'Identifier') {
+    return scope?.lookup(target.name)?.kind === 'dirent-array';
+  }
+  if (isDirentReaddirCall(target, scope)) {
+    return true;
+  }
+  if (target.type === 'CallExpression' && target.callee.type === 'Identifier') {
+    const fnBinding = scope?.lookup(target.callee.name);
+    if (fnBinding?.kind === 'local-function' && fnBinding.returnsDirentArray) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isDirentExpr(node, scope) {
+  const target = unwrapAwait(node);
+  if (!target) {
+    return false;
+  }
+  if (target.type === 'Identifier') {
+    return scope?.lookup(target.name)?.kind === 'dirent';
+  }
+  if (isDirReadCall(target, scope)) {
     return true;
   }
   if (
     target.type === 'MemberExpression' &&
     target.computed &&
     target.object.type === 'Identifier' &&
-    bindings.direntArrayVars.has(target.object.name)
+    scope?.lookup(target.object.name)?.kind === 'dirent-array'
   ) {
     return true;
   }
+  if (target.type === 'CallExpression' && target.callee.type === 'Identifier') {
+    const fnBinding = scope?.lookup(target.callee.name);
+    if (fnBinding?.kind === 'local-function' && fnBinding.returnsDirent) {
+      return true;
+    }
+  }
   return false;
+}
+
+function isDirentReceiver(node, scope) {
+  return isDirentExpr(node, scope);
+}
+
+function isCallbackWrapperName(calleeNode) {
+  const target = unwrapChain(calleeNode);
+  if (!target) {
+    return false;
+  }
+  if (target.type === 'Identifier') {
+    return CALLBACK_WRAPPERS.has(target.name);
+  }
+  if (target.type === 'MemberExpression') {
+    const propName = getPropertyName(target.property, target.computed);
+    return propName ? CALLBACK_WRAPPERS.has(propName) : false;
+  }
+  return false;
+}
+
+/**
+ * Unwrap a direct callback argument or a single-callback wrapper such as
+ * `common.mustCall(fn)` / `common.mustSucceed(fn)`.
+ * Returns the inner callback AST node (FunctionExpression, ArrowFunctionExpression,
+ * or Identifier) or null if the argument cannot be safely unwrapped.
+ */
+function unwrapCallbackHandler(argNode) {
+  if (!argNode) {
+    return null;
+  }
+  if (
+    argNode.type === 'ArrowFunctionExpression' ||
+    argNode.type === 'FunctionExpression' ||
+    argNode.type === 'Identifier'
+  ) {
+    return argNode;
+  }
+  if (
+    argNode.type === 'CallExpression' &&
+    isCallbackWrapperName(argNode.callee) &&
+    argNode.arguments.length >= 1
+  ) {
+    const inner = argNode.arguments[0];
+    if (
+      inner.type === 'ArrowFunctionExpression' ||
+      inner.type === 'FunctionExpression' ||
+      inner.type === 'Identifier'
+    ) {
+      return inner;
+    }
+  }
+  return null;
+}
+
+function isFsErrorFirstCall(callNode, scope) {
+  if (!callNode || callNode.type !== 'CallExpression') {
+    return false;
+  }
+  const callee = unwrapChain(callNode.callee);
+  if (callee.type !== 'MemberExpression') {
+    return false;
+  }
+  const methodName = getPropertyName(callee.property, callee.computed);
+  if (!methodName || !FS_ERROR_FIRST_METHODS.has(methodName)) {
+    return false;
+  }
+  return isFsObject(callee.object, scope) || isFsPromisesObject(callee.object, scope);
+}
+
+/**
+ * Check whether an expression is an array-producing `.map(...)` whose callback
+ * unconditionally returns plain object literals (e.g. `{ name, path }`),
+ * optionally followed by `.sort()` / `.filter()` / `.slice()`.
+ */
+function isPlainObjectArrayExpr(node) {
+  const target = unwrapChain(node);
+  if (!target || target.type !== 'CallExpression') {
+    return false;
+  }
+  const callee = unwrapChain(target.callee);
+  if (callee.type !== 'MemberExpression') {
+    return false;
+  }
+  const method = getPropertyName(callee.property, callee.computed);
+  if (method === 'sort' || method === 'reverse' || method === 'slice' || method === 'filter') {
+    return isPlainObjectArrayExpr(callee.object);
+  }
+  if (method !== 'map') {
+    return false;
+  }
+  const cb = target.arguments[0];
+  if (
+    !cb ||
+    (cb.type !== 'ArrowFunctionExpression' && cb.type !== 'FunctionExpression')
+  ) {
+    return false;
+  }
+  if (cb.type === 'ArrowFunctionExpression' && cb.body.type !== 'BlockStatement') {
+    return cb.body.type === 'ObjectExpression';
+  }
+  let sawReturn = false;
+  let allObjectLiterals = true;
+  traverseAst(cb.body, {
+    ReturnStatement(retNode, ancestors) {
+      for (let i = ancestors.length - 1; i >= 0; i -= 1) {
+        if (ancestors[i] === cb.body) break;
+        if (isFunctionNode(ancestors[i])) return;
+      }
+      sawReturn = true;
+      if (!retNode.argument || retNode.argument.type !== 'ObjectExpression') {
+        allObjectLiterals = false;
+      }
+    },
+  });
+  return sawReturn && allObjectLiterals;
+}
+
+/**
+ * Collect the direct ReturnStatement expressions of a function (ignoring nested functions).
+ */
+function getDirectReturnExpressions(fnNode) {
+  if (!fnNode || !fnNode.body) {
+    return [];
+  }
+  if (fnNode.type === 'ArrowFunctionExpression' && fnNode.body.type !== 'BlockStatement') {
+    return [fnNode.body];
+  }
+  const returns = [];
+  traverseAst(fnNode.body, {
+    ReturnStatement(retNode, ancestors) {
+      for (let i = ancestors.length - 1; i >= 0; i -= 1) {
+        if (ancestors[i] === fnNode.body) break;
+        if (isFunctionNode(ancestors[i])) return;
+      }
+      returns.push(retNode.argument || null);
+    },
+  });
+  return returns;
 }
 
 function getRequireSpecifier(initNode) {
@@ -176,113 +553,333 @@ function isObjectOptionWithPriority(argNode) {
   return null;
 }
 
-function isHttp2NamespaceOrCall(node, bindings, methodName) {
+function hasHttp2PseudoHeader(headersNode, scope, bindings) {
+  let objNode = null;
+  if (headersNode?.type === 'ObjectExpression') {
+    objNode = headersNode;
+  } else if (headersNode?.type === 'Identifier') {
+    const binding = scope?.lookup(headersNode.name);
+    if (
+      binding &&
+      !bindings.reassignedBindings.has(binding) &&
+      binding.objectLiteralNode
+    ) {
+      objNode = binding.objectLiteralNode;
+    }
+  }
+  if (!objNode) {
+    return false;
+  }
+  for (const prop of objNode.properties) {
+    if (prop.type !== 'Property') {
+      continue;
+    }
+    const keyName =
+      !prop.computed &&
+      prop.key?.type === 'Literal' &&
+      typeof prop.key.value === 'string'
+        ? prop.key.value
+        : getPropertyName(prop.key, prop.computed);
+    if (keyName && HTTP2_PSEUDO_HEADERS.has(keyName)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolvePriorityOption(argNode, scope, bindings) {
+  const inlineProp = isObjectOptionWithPriority(argNode);
+  if (inlineProp) {
+    return { reportNode: inlineProp, priorityProp: inlineProp, isIndirect: false };
+  }
+  if (argNode?.type === 'Identifier') {
+    const binding = scope?.lookup(argNode.name);
+    if (
+      binding &&
+      !bindings.reassignedBindings.has(binding) &&
+      binding.priorityProp
+    ) {
+      return {
+        reportNode: argNode,
+        priorityProp: binding.priorityProp,
+        isIndirect: true,
+      };
+    }
+  }
+  return null;
+}
+
+function isHttp2NamespaceOrCall(node, scope, methodName) {
   if (!node) {
     return false;
   }
   const target = unwrapChain(node);
   if (target.type === 'Identifier') {
-    const imported = bindings.http2NamedImports.get(target.name);
-    return imported === methodName;
+    const binding = scope?.lookup(target.name);
+    return (
+      binding?.kind === 'http2-named-import' && binding.imported === methodName
+    );
   }
   if (target.type === 'MemberExpression') {
     const propName = getPropertyName(target.property, target.computed);
     if (propName !== methodName) {
       return false;
     }
-    return isHttp2Object(target.object, bindings);
+    return isHttp2Object(target.object, scope);
   }
   return false;
 }
 
-function isHttp2Object(node, bindings) {
-  if (!node || node.type !== 'Identifier') {
-    return false;
-  }
-  if (bindings.http2Namespaces.has(node.name)) {
-    return true;
-  }
-  return node.name === 'http2' && !bindings.shadowedHttp2.has('http2');
-}
-
-function isFsObject(node, bindings) {
-  if (!node || node.type !== 'Identifier') {
-    return false;
-  }
-  if (bindings.fsNamespaces.has(node.name)) {
-    return true;
-  }
-  return node.name === 'fs' && !bindings.shadowedFs.has('fs');
-}
-
-function isProcessObject(node, bindings) {
-  if (!node || node.type !== 'Identifier') {
-    return false;
-  }
-  if (bindings.processNamespaces.has(node.name)) {
-    return true;
-  }
-  return node.name === 'process' && !bindings.shadowedProcess.has('process');
-}
-
-function isHttp2SessionExpr(node, bindings) {
+function isHttp2SessionExpr(node, scope) {
   const target = unwrapChain(node);
   if (!target) {
     return false;
   }
-  if (target.type === 'Identifier' && bindings.http2Sessions.has(target.name)) {
-    return true;
+  if (target.type === 'Identifier') {
+    return scope?.lookup(target.name)?.kind === 'http2-session';
   }
   if (
     target.type === 'CallExpression' &&
-    isHttp2NamespaceOrCall(target.callee, bindings, 'connect')
+    isHttp2NamespaceOrCall(target.callee, scope, 'connect')
   ) {
     return true;
   }
   return false;
 }
 
-function isHttp2ServerExpr(node, bindings) {
+function isHttp2ServerExpr(node, scope) {
   const target = unwrapChain(node);
   if (!target) {
     return false;
   }
-  if (target.type === 'Identifier' && bindings.http2Servers.has(target.name)) {
-    return true;
+  if (target.type === 'Identifier') {
+    return scope?.lookup(target.name)?.kind === 'http2-server';
   }
   if (
     target.type === 'CallExpression' &&
-    (isHttp2NamespaceOrCall(target.callee, bindings, 'createServer') ||
-      isHttp2NamespaceOrCall(target.callee, bindings, 'createSecureServer'))
+    (isHttp2NamespaceOrCall(target.callee, scope, 'createServer') ||
+      isHttp2NamespaceOrCall(target.callee, scope, 'createSecureServer'))
   ) {
     return true;
   }
   return false;
 }
 
-function isHttp2StreamExpr(node, bindings) {
+function isHttp2StreamExpr(node, scope) {
   const target = unwrapChain(node);
   if (!target) {
     return false;
   }
-  if (target.type === 'Identifier' && bindings.http2Streams.has(target.name)) {
-    return true;
+  if (target.type === 'Identifier') {
+    return scope?.lookup(target.name)?.kind === 'http2-stream';
   }
   if (
     target.type === 'CallExpression' &&
     target.callee.type === 'MemberExpression' &&
     getPropertyName(target.callee.property, target.callee.computed) === 'request' &&
-    isHttp2SessionExpr(target.callee.object, bindings)
+    isHttp2SessionExpr(target.callee.object, scope)
   ) {
     return true;
   }
   return false;
 }
 
+function isClearlyNonHttp2Expression(node) {
+  if (!node) {
+    return false;
+  }
+  return (
+    node.type === 'ObjectExpression' ||
+    node.type === 'ArrayExpression' ||
+    node.type === 'Literal' ||
+    node.type === 'TemplateLiteral' ||
+    node.type === 'ArrowFunctionExpression' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ClassExpression'
+  );
+}
+
+function functionReturnsClearlyNonHttp2(fnNode) {
+  const returns = getDirectReturnExpressions(fnNode);
+  if (returns.length === 0) {
+    return false;
+  }
+  return returns.every((arg) => !arg || isClearlyNonHttp2Expression(arg));
+}
+
+function isClearlyNonHttp2Value(initNode, scope) {
+  const target = unwrapChain(initNode);
+  if (!target) {
+    return false;
+  }
+  if (isClearlyNonHttp2Expression(target)) {
+    return true;
+  }
+  if (target.type === 'CallExpression' && target.callee.type === 'Identifier') {
+    const fnBinding = scope?.lookup(target.callee.name);
+    if (fnBinding?.kind === 'local-function') {
+      return functionReturnsClearlyNonHttp2(fnBinding.fnNode);
+    }
+  }
+  return false;
+}
+
+function isModuleExportsTarget(node) {
+  if (!node || node.type !== 'MemberExpression') {
+    return false;
+  }
+  if (node.object.type === 'Identifier' && node.object.name === 'exports') {
+    return true;
+  }
+  if (
+    node.object.type === 'Identifier' &&
+    node.object.name === 'module' &&
+    getPropertyName(node.property, node.computed) === 'exports'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isPropertyValuePosition(idNode, parent) {
+  if (!parent) {
+    return false;
+  }
+  if (parent.type === 'MemberExpression' && parent.property === idNode && !parent.computed) {
+    return true;
+  }
+  if (parent.type === 'Property' && parent.key === idNode && !parent.computed) {
+    return true;
+  }
+  if (
+    parent.type === 'ImportSpecifier' ||
+    parent.type === 'ImportDefaultSpecifier' ||
+    parent.type === 'ImportNamespaceSpecifier'
+  ) {
+    return true;
+  }
+  if (parent.type === 'FunctionDeclaration' && parent.id === idNode) {
+    return true;
+  }
+  if (parent.type === 'FunctionExpression' && parent.id === idNode) {
+    return true;
+  }
+  if (parent.type === 'ClassDeclaration' && parent.id === idNode) {
+    return true;
+  }
+  if (parent.type === 'VariableDeclarator' && parent.id === idNode) {
+    return true;
+  }
+  if (
+    parent.type === 'LabeledStatement' ||
+    parent.type === 'BreakStatement' ||
+    parent.type === 'ContinueStatement'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isParameterIdentifier(idNode, parent) {
+  if (!parent) {
+    return false;
+  }
+  return isFunctionNode(parent) && parent.params.includes(idNode);
+}
+
+function isInsideDirentSubclass(ancestors) {
+  for (let i = ancestors.length - 1; i >= 0; i -= 1) {
+    const anc = ancestors[i];
+    if (
+      (anc.type === 'ClassDeclaration' || anc.type === 'ClassExpression') &&
+      anc.superClass
+    ) {
+      const sup = anc.superClass;
+      if (sup.type === 'Identifier' && sup.name === 'Dirent') {
+        return true;
+      }
+      if (
+        sup.type === 'MemberExpression' &&
+        getPropertyName(sup.property, sup.computed) === 'Dirent'
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * Perform a lightweight, file-local static binding and provenance pass
- * so Node.js rules can resolve common aliases (`import`, `require`) and
- * obvious HTTP/2 session/server/stream variables without executing code.
+ * Determine whether a `.path` MemberExpression is demonstrably NOT an
+ * `fs.Dirent.prototype.path` access (so DEP0178 avoids noisy `potential` warnings).
+ */
+function isDemonstrablyNonDirentPathAccess(node, ancestors, scope) {
+  const parent = ancestors[ancestors.length - 1] || null;
+
+  // 1. Property write (`obj.path = value`) is never a read of fs.Dirent.prototype.path.
+  if (
+    parent &&
+    parent.type === 'AssignmentExpression' &&
+    parent.left === node
+  ) {
+    return true;
+  }
+
+  const obj = unwrapChain(node.object);
+  if (!obj) {
+    return false;
+  }
+
+  // 2. `this.path` outside a class extending `Dirent`.
+  if (obj.type === 'ThisExpression' && !isInsideDirentSubclass(ancestors)) {
+    return true;
+  }
+
+  // 3. `*.prototype.path` (unless literally `Dirent.prototype.path`).
+  if (
+    obj.type === 'MemberExpression' &&
+    getPropertyName(obj.property, obj.computed) === 'prototype'
+  ) {
+    const protoOwner = obj.object;
+    const isDirentProto =
+      (protoOwner?.type === 'Identifier' && protoOwner.name === 'Dirent') ||
+      (protoOwner?.type === 'MemberExpression' &&
+        getPropertyName(protoOwner.property, protoOwner.computed) === 'Dirent');
+    if (!isDirentProto) {
+      return true;
+    }
+  }
+
+  // 4. Identifiers provably bound to non-Dirent values (fs.Dir, module imports,
+  //    Error objects, plain object arrays, etc.).
+  if (obj.type === 'Identifier') {
+    const binding = scope?.lookup(obj.name);
+    if (
+      binding &&
+      (binding.kind === 'fs-dir' ||
+        binding.kind === 'module-object' ||
+        binding.kind === 'error-object' ||
+        binding.kind === 'non-dirent' ||
+        binding.kind === 'fs-namespace' ||
+        binding.kind === 'fs-promises-namespace' ||
+        binding.kind === 'http2-namespace' ||
+        binding.kind === 'http2-session' ||
+        binding.kind === 'http2-server' ||
+        binding.kind === 'http2-stream' ||
+        binding.kind === 'process-namespace')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Perform a file-local lexical scope and conservative bounded provenance pass
+ * so Node.js rules accurately handle shadowed identifiers, aliases, opendir/Dir,
+ * bounded multi-hop Dirent chains, wrapped HTTP/2 stream listeners, and
+ * demonstrably non-Dirent `.path` receivers without executing scanned code.
  */
 function analyzeNodeBindings(ast) {
   const cached = bindingsCache.get(ast);
@@ -290,43 +887,79 @@ function analyzeNodeBindings(ast) {
     return cached;
   }
 
+  const rootScope = new Scope('module', null);
+  const nodeScopes = new WeakMap();
+  const functionScopes = new WeakMap();
+  const controlScopes = new WeakMap();
+  const reassignedBindings = new WeakSet();
+  const fsNamedAccessConstNodes = new WeakSet();
+  const localFunctions = [];
+  const varDeclarators = [];
+  const forOfStatements = [];
+  const streamListenerCallbacks = new WeakSet();
+  const errorCallbackIds = new Set();
+
   const bindings = {
     hasHttp2Import: false,
-    fsNamespaces: new Set(),
-    fsPromisesNamespaces: new Set(),
-    readdirAliases: new Set(),
-    direntArrayVars: new Set(),
-    direntVars: new Set(),
-    fsNamedAccessConstNodes: new WeakSet(),
-    http2Namespaces: new Set(),
-    http2NamedImports: new Map(),
-    processNamespaces: new Set(),
-    processAssertAliases: new Set(),
-    shadowedFs: new Set(),
-    shadowedHttp2: new Set(),
-    shadowedProcess: new Set(),
-    http2Sessions: new Set(),
-    http2Servers: new Set(),
-    http2Streams: new Set(),
+    rootScope,
+    nodeScopes,
+    functionScopes,
+    reassignedBindings,
+    fsNamedAccessConstNodes,
   };
 
-  function recordModuleBinding(source, idNode) {
+  function updateBinding(targetScope, name, info) {
+    if (targetScope.bindings.has(name)) {
+      const existing = targetScope.bindings.get(name);
+      Object.assign(existing, info);
+      return existing;
+    }
+    targetScope.define(name, info);
+    return info;
+  }
+
+  function defineShadowPattern(targetScope, pattern) {
+    for (const name of collectPatternIdentifiers(pattern)) {
+      if (!targetScope.bindings.has(name)) {
+        targetScope.define(name, { kind: 'shadow' });
+      }
+    }
+  }
+
+  function registerLocalFunction(targetScope, name, fnNode, exported = false) {
+    const fnInfo = {
+      kind: 'local-function',
+      name,
+      fnNode,
+      exported,
+      escapes: false,
+      returnsDirentArray: false,
+      returnsDirent: false,
+      returnsFsDir: false,
+      calls: [],
+      arrayCallbackUses: [],
+      http2StreamListenerUse: false,
+      errorFirstCallbackUse: false,
+    };
+    targetScope.define(name, fnInfo);
+    localFunctions.push(fnInfo);
+    return fnInfo;
+  }
+
+  function recordModuleBinding(targetScope, source, idNode) {
     if (FS_PROMISES_MODULE_SPECIFIERS.has(source)) {
       if (idNode.type === 'Identifier') {
-        bindings.fsPromisesNamespaces.add(idNode.name);
-        if (idNode.name === 'fs') bindings.shadowedFs.add('fs');
+        targetScope.define(idNode.name, { kind: 'fs-promises-namespace' });
       } else if (idNode.type === 'ObjectPattern') {
         for (const prop of idNode.properties) {
-          if (prop.type !== 'Property') {
-            continue;
-          }
+          if (prop.type !== 'Property') continue;
           const keyName = getPropertyName(prop.key, prop.computed);
-          if (
-            keyName === 'readdir' &&
-            prop.value &&
-            prop.value.type === 'Identifier'
-          ) {
-            bindings.readdirAliases.add(prop.value.name);
+          if (keyName === 'readdir' && prop.value?.type === 'Identifier') {
+            targetScope.define(prop.value.name, { kind: 'readdir-alias' });
+          } else if (keyName === 'opendir' && prop.value?.type === 'Identifier') {
+            targetScope.define(prop.value.name, { kind: 'opendir-alias' });
+          } else {
+            defineShadowPattern(targetScope, prop.value);
           }
         }
       }
@@ -335,22 +968,26 @@ function analyzeNodeBindings(ast) {
 
     if (FS_MODULE_SPECIFIERS.has(source)) {
       if (idNode.type === 'Identifier') {
-        bindings.fsNamespaces.add(idNode.name);
+        targetScope.define(idNode.name, { kind: 'fs-namespace' });
       } else if (idNode.type === 'ObjectPattern') {
         for (const prop of idNode.properties) {
-          if (prop.type !== 'Property') {
-            continue;
-          }
+          if (prop.type !== 'Property') continue;
           const keyName = getPropertyName(prop.key, prop.computed);
           if (keyName && FS_ACCESS_CONSTANTS.has(keyName)) {
-            bindings.fsNamedAccessConstNodes.add(prop);
+            fsNamedAccessConstNodes.add(prop);
           }
           if (
             (keyName === 'readdir' || keyName === 'readdirSync') &&
-            prop.value &&
-            prop.value.type === 'Identifier'
+            prop.value?.type === 'Identifier'
           ) {
-            bindings.readdirAliases.add(prop.value.name);
+            targetScope.define(prop.value.name, { kind: 'readdir-alias' });
+          } else if (
+            (keyName === 'opendir' || keyName === 'opendirSync') &&
+            prop.value?.type === 'Identifier'
+          ) {
+            targetScope.define(prop.value.name, { kind: 'opendir-alias' });
+          } else {
+            defineShadowPattern(targetScope, prop.value);
           }
         }
       }
@@ -360,15 +997,18 @@ function analyzeNodeBindings(ast) {
     if (HTTP2_MODULE_SPECIFIERS.has(source)) {
       bindings.hasHttp2Import = true;
       if (idNode.type === 'Identifier') {
-        bindings.http2Namespaces.add(idNode.name);
+        targetScope.define(idNode.name, { kind: 'http2-namespace' });
       } else if (idNode.type === 'ObjectPattern') {
         for (const prop of idNode.properties) {
-          if (prop.type !== 'Property') {
-            continue;
-          }
+          if (prop.type !== 'Property') continue;
           const keyName = getPropertyName(prop.key, prop.computed);
-          if (keyName && prop.value && prop.value.type === 'Identifier') {
-            bindings.http2NamedImports.set(prop.value.name, keyName);
+          if (keyName && prop.value?.type === 'Identifier') {
+            targetScope.define(prop.value.name, {
+              kind: 'http2-named-import',
+              imported: keyName,
+            });
+          } else {
+            defineShadowPattern(targetScope, prop.value);
           }
         }
       }
@@ -377,221 +1017,885 @@ function analyzeNodeBindings(ast) {
 
     if (PROCESS_MODULE_SPECIFIERS.has(source)) {
       if (idNode.type === 'Identifier') {
-        bindings.processNamespaces.add(idNode.name);
+        targetScope.define(idNode.name, { kind: 'process-namespace' });
       } else if (idNode.type === 'ObjectPattern') {
         for (const prop of idNode.properties) {
-          if (prop.type !== 'Property') {
-            continue;
-          }
+          if (prop.type !== 'Property') continue;
           const keyName = getPropertyName(prop.key, prop.computed);
-          if (keyName === 'assert' && prop.value && prop.value.type === 'Identifier') {
-            bindings.processAssertAliases.add(prop.value.name);
+          if (keyName === 'assert' && prop.value?.type === 'Identifier') {
+            targetScope.define(prop.value.name, { kind: 'process-assert-alias' });
+          } else {
+            defineShadowPattern(targetScope, prop.value);
           }
         }
       }
       return;
     }
 
-    // Track shadowed global/module names (e.g. `import fs from 'node:fs/promises'`)
+    // Any other require() shadows outer fs/process/http2 names and marks default
+    // imports as module objects (never fs.Dirent instances).
     if (idNode.type === 'Identifier') {
-      if (idNode.name === 'fs') bindings.shadowedFs.add('fs');
-      if (idNode.name === 'http2') bindings.shadowedHttp2.add('http2');
-      if (idNode.name === 'process') bindings.shadowedProcess.add('process');
+      targetScope.define(idNode.name, { kind: 'module-object' });
+    } else {
+      defineShadowPattern(targetScope, idNode);
     }
   }
 
-  // Pass 1: Module imports and CommonJS require bindings.
+  // Pass 1: Build lexical scopes, record imports/requires, declarations, and local functions.
+  const scopeStack = [rootScope];
+  const pushedScopeNodes = new WeakSet();
+
+  function currentScope() {
+    return scopeStack[scopeStack.length - 1];
+  }
+
+  function pushScope(node, scope) {
+    scopeStack.push(scope);
+    pushedScopeNodes.add(node);
+  }
+
   traverseAst(ast, {
-    ImportDeclaration(node) {
-      const source = node.source?.value;
-      if (typeof source !== 'string') {
+    enter(node, ancestors) {
+      const parent = ancestors[ancestors.length - 1] || null;
+      const enclosingScope = currentScope();
+
+      if (node.type === 'FunctionDeclaration') {
+        nodeScopes.set(node, enclosingScope);
+        const exported =
+          parent?.type === 'ExportNamedDeclaration' ||
+          parent?.type === 'ExportDefaultDeclaration';
+        if (node.id?.type === 'Identifier') {
+          registerLocalFunction(enclosingScope, node.id.name, node, exported);
+        }
+        const fnScope = new Scope('function', enclosingScope);
+        functionScopes.set(node, fnScope);
+        for (const param of node.params) {
+          defineShadowPattern(fnScope, param);
+        }
+        pushScope(node, fnScope);
         return;
       }
 
-      if (HTTP2_MODULE_SPECIFIERS.has(source)) {
-        bindings.hasHttp2Import = true;
+      if (
+        node.type === 'FunctionExpression' ||
+        node.type === 'ArrowFunctionExpression'
+      ) {
+        nodeScopes.set(node, enclosingScope);
+        const fnScope = new Scope('function', enclosingScope);
+        functionScopes.set(node, fnScope);
+        if (node.type === 'FunctionExpression' && node.id?.type === 'Identifier') {
+          fnScope.define(node.id.name, { kind: 'shadow' });
+        }
+        for (const param of node.params) {
+          defineShadowPattern(fnScope, param);
+        }
+        pushScope(node, fnScope);
+        return;
       }
 
-      for (const spec of node.specifiers) {
-        const localName = spec.local?.name;
-        if (!localName) {
-          continue;
+      if (node.type === 'CatchClause') {
+        nodeScopes.set(node, enclosingScope);
+        const catchScope = new Scope('catch', enclosingScope);
+        if (node.param?.type === 'Identifier') {
+          catchScope.define(node.param.name, { kind: 'error-object' });
+        } else if (node.param) {
+          defineShadowPattern(catchScope, node.param);
         }
+        pushScope(node, catchScope);
+        return;
+      }
 
-        if (FS_PROMISES_MODULE_SPECIFIERS.has(source)) {
-          if (
-            spec.type === 'ImportDefaultSpecifier' ||
-            spec.type === 'ImportNamespaceSpecifier'
-          ) {
-            bindings.fsPromisesNamespaces.add(localName);
-            if (localName === 'fs') bindings.shadowedFs.add('fs');
-          } else if (spec.type === 'ImportSpecifier') {
-            const importedName =
-              spec.imported.type === 'Identifier'
-                ? spec.imported.name
-                : String(spec.imported.value);
-            if (importedName === 'readdir') {
-              bindings.readdirAliases.add(localName);
+      if (
+        node.type === 'ForStatement' ||
+        node.type === 'ForInStatement' ||
+        node.type === 'ForOfStatement' ||
+        node.type === 'SwitchStatement'
+      ) {
+        nodeScopes.set(node, enclosingScope);
+        const loopScope = new Scope('block', enclosingScope);
+        controlScopes.set(node, loopScope);
+        if (node.type === 'ForOfStatement') {
+          forOfStatements.push(node);
+        }
+        pushScope(node, loopScope);
+        return;
+      }
+
+      if (
+        node.type === 'BlockStatement' &&
+        !isFunctionNode(parent) &&
+        parent?.type !== 'CatchClause'
+      ) {
+        const blockScope = new Scope('block', enclosingScope);
+        pushScope(node, blockScope);
+        nodeScopes.set(node, blockScope);
+        return;
+      }
+
+      nodeScopes.set(node, enclosingScope);
+
+      if (node.type === 'ImportDeclaration') {
+        const source = node.source?.value;
+        if (typeof source !== 'string') {
+          return;
+        }
+        if (HTTP2_MODULE_SPECIFIERS.has(source)) {
+          bindings.hasHttp2Import = true;
+        }
+        for (const spec of node.specifiers) {
+          const localName = spec.local?.name;
+          if (!localName) continue;
+
+          if (FS_PROMISES_MODULE_SPECIFIERS.has(source)) {
+            if (
+              spec.type === 'ImportDefaultSpecifier' ||
+              spec.type === 'ImportNamespaceSpecifier'
+            ) {
+              rootScope.define(localName, { kind: 'fs-promises-namespace' });
+            } else if (spec.type === 'ImportSpecifier') {
+              const importedName =
+                spec.imported.type === 'Identifier'
+                  ? spec.imported.name
+                  : String(spec.imported.value);
+              if (importedName === 'readdir') {
+                rootScope.define(localName, { kind: 'readdir-alias' });
+              } else if (importedName === 'opendir') {
+                rootScope.define(localName, { kind: 'opendir-alias' });
+              } else {
+                rootScope.define(localName, { kind: 'shadow' });
+              }
             }
-          }
-        } else if (FS_MODULE_SPECIFIERS.has(source)) {
-          if (
-            spec.type === 'ImportDefaultSpecifier' ||
-            spec.type === 'ImportNamespaceSpecifier'
-          ) {
-            bindings.fsNamespaces.add(localName);
-          } else if (spec.type === 'ImportSpecifier') {
-            const importedName =
-              spec.imported.type === 'Identifier'
-                ? spec.imported.name
-                : String(spec.imported.value);
-            if (FS_ACCESS_CONSTANTS.has(importedName)) {
-              bindings.fsNamedAccessConstNodes.add(spec);
+          } else if (FS_MODULE_SPECIFIERS.has(source)) {
+            if (
+              spec.type === 'ImportDefaultSpecifier' ||
+              spec.type === 'ImportNamespaceSpecifier'
+            ) {
+              rootScope.define(localName, { kind: 'fs-namespace' });
+            } else if (spec.type === 'ImportSpecifier') {
+              const importedName =
+                spec.imported.type === 'Identifier'
+                  ? spec.imported.name
+                  : String(spec.imported.value);
+              if (FS_ACCESS_CONSTANTS.has(importedName)) {
+                fsNamedAccessConstNodes.add(spec);
+              }
+              if (importedName === 'readdir' || importedName === 'readdirSync') {
+                rootScope.define(localName, { kind: 'readdir-alias' });
+              } else if (importedName === 'opendir' || importedName === 'opendirSync') {
+                rootScope.define(localName, { kind: 'opendir-alias' });
+              } else {
+                rootScope.define(localName, { kind: 'shadow' });
+              }
             }
-            if (importedName === 'readdir' || importedName === 'readdirSync') {
-              bindings.readdirAliases.add(localName);
+          } else if (HTTP2_MODULE_SPECIFIERS.has(source)) {
+            if (
+              spec.type === 'ImportDefaultSpecifier' ||
+              spec.type === 'ImportNamespaceSpecifier'
+            ) {
+              rootScope.define(localName, { kind: 'http2-namespace' });
+            } else if (spec.type === 'ImportSpecifier') {
+              const importedName =
+                spec.imported.type === 'Identifier'
+                  ? spec.imported.name
+                  : String(spec.imported.value);
+              rootScope.define(localName, {
+                kind: 'http2-named-import',
+                imported: importedName,
+              });
             }
-          }
-        } else if (HTTP2_MODULE_SPECIFIERS.has(source)) {
-          if (
-            spec.type === 'ImportDefaultSpecifier' ||
-            spec.type === 'ImportNamespaceSpecifier'
-          ) {
-            bindings.http2Namespaces.add(localName);
-          } else if (spec.type === 'ImportSpecifier') {
-            const importedName =
-              spec.imported.type === 'Identifier'
-                ? spec.imported.name
-                : String(spec.imported.value);
-            bindings.http2NamedImports.set(localName, importedName);
-          }
-        } else if (PROCESS_MODULE_SPECIFIERS.has(source)) {
-          if (
-            spec.type === 'ImportDefaultSpecifier' ||
-            spec.type === 'ImportNamespaceSpecifier'
-          ) {
-            bindings.processNamespaces.add(localName);
-          } else if (spec.type === 'ImportSpecifier') {
-            const importedName =
-              spec.imported.type === 'Identifier'
-                ? spec.imported.name
-                : String(spec.imported.value);
-            if (importedName === 'assert') {
-              bindings.processAssertAliases.add(localName);
+          } else if (PROCESS_MODULE_SPECIFIERS.has(source)) {
+            if (
+              spec.type === 'ImportDefaultSpecifier' ||
+              spec.type === 'ImportNamespaceSpecifier'
+            ) {
+              rootScope.define(localName, { kind: 'process-namespace' });
+            } else if (spec.type === 'ImportSpecifier') {
+              const importedName =
+                spec.imported.type === 'Identifier'
+                  ? spec.imported.name
+                  : String(spec.imported.value);
+              rootScope.define(
+                localName,
+                importedName === 'assert'
+                  ? { kind: 'process-assert-alias' }
+                  : { kind: 'shadow' },
+              );
             }
+          } else {
+            rootScope.define(
+              localName,
+              spec.type === 'ImportNamespaceSpecifier' || spec.type === 'ImportDefaultSpecifier'
+                ? { kind: 'module-object' }
+                : { kind: 'shadow' },
+            );
           }
+        }
+        return;
+      }
+
+      if (node.type === 'ClassDeclaration' && node.id?.type === 'Identifier') {
+        enclosingScope.define(node.id.name, { kind: 'shadow' });
+        return;
+      }
+
+      if (node.type === 'VariableDeclarator') {
+        const varDecl = parent?.type === 'VariableDeclaration' ? parent : null;
+        const targetScope =
+          varDecl?.kind === 'var'
+            ? enclosingScope.nearestFunctionOrModule()
+            : enclosingScope;
+        varDeclarators.push({ node, enclosingScope, targetScope });
+        const requireSource = getRequireSpecifier(node.init);
+        if (requireSource) {
+          recordModuleBinding(targetScope, requireSource, node.id);
+        } else if (
+          node.id?.type === 'Identifier' &&
+          (node.init?.type === 'ArrowFunctionExpression' ||
+            node.init?.type === 'FunctionExpression')
+        ) {
+          const grandParent = ancestors[ancestors.length - 3] || null;
+          const exported =
+            grandParent?.type === 'ExportNamedDeclaration' ||
+            grandParent?.type === 'ExportDefaultDeclaration';
+          registerLocalFunction(targetScope, node.id.name, node.init, exported);
         } else {
-          if (localName === 'fs') bindings.shadowedFs.add('fs');
-          if (localName === 'http2') bindings.shadowedHttp2.add('http2');
-          if (localName === 'process') bindings.shadowedProcess.add('process');
+          defineShadowPattern(targetScope, node.id);
         }
       }
     },
 
-    VariableDeclarator(node) {
-      const source = getRequireSpecifier(node.init);
-      if (source) {
-        recordModuleBinding(source, node.id);
+    leave(node) {
+      if (pushedScopeNodes.has(node)) {
+        scopeStack.pop();
       }
     },
   });
 
-  // Pass 2: Simple HTTP/2 provenance and fs.readdir({ withFileTypes: true }) Dirent heuristic.
+  // Pass 2: Track reassignments, exports, aliases, and initial single-file provenance.
   traverseAst(ast, {
-    VariableDeclarator(node) {
-      if (!node.id || node.id.type !== 'Identifier' || !node.init) {
-        return;
+    AssignmentExpression(node) {
+      const scope = nodeScopes.get(node);
+      for (const name of collectPatternIdentifiers(node.left)) {
+        const binding = scope?.lookup(name);
+        if (binding) {
+          reassignedBindings.add(binding);
+        }
       }
-      if (isHttp2SessionExpr(node.init, bindings)) {
-        bindings.http2Sessions.add(node.id.name);
-      } else if (isHttp2ServerExpr(node.init, bindings)) {
-        bindings.http2Servers.add(node.id.name);
-      } else if (isHttp2StreamExpr(node.init, bindings)) {
-        bindings.http2Streams.add(node.id.name);
-      } else if (isDirentReaddirCall(node.init, bindings)) {
-        bindings.direntArrayVars.add(node.id.name);
+      if (isModuleExportsTarget(node.left)) {
+        if (node.right.type === 'Identifier') {
+          const b = scope?.lookup(node.right.name);
+          if (b?.kind === 'local-function') {
+            b.exported = true;
+          }
+        } else if (node.right.type === 'ObjectExpression') {
+          for (const prop of node.right.properties) {
+            if (prop.type === 'Property' && prop.value?.type === 'Identifier') {
+              const b = scope?.lookup(prop.value.name);
+              if (b?.kind === 'local-function') {
+                b.exported = true;
+              }
+            }
+          }
+        }
+      }
+    },
+
+    UpdateExpression(node) {
+      if (node.argument?.type === 'Identifier') {
+        const binding = nodeScopes.get(node)?.lookup(node.argument.name);
+        if (binding) {
+          reassignedBindings.add(binding);
+        }
+      }
+    },
+
+    // Identify error bindings via `err instanceof Error` or `err.code === 'ENOENT'`.
+    BinaryExpression(node) {
+      const scope = nodeScopes.get(node);
+      if (
+        node.operator === 'instanceof' &&
+        node.left?.type === 'Identifier' &&
+        node.right?.type === 'Identifier' &&
+        /(Error|Exception)$/.test(node.right.name)
+      ) {
+        const binding = scope?.lookup(node.left.name);
+        if (binding && binding.kind === 'shadow') {
+          binding.kind = 'error-object';
+        }
       }
     },
 
     CallExpression(node) {
-      // Track callback fs.readdir(dir, { withFileTypes: true }, (err, entries) => ...)
-      if (isDirentReaddirCall(node, bindings)) {
-        const callbackArg = node.arguments[2];
-        if (
-          callbackArg &&
-          (callbackArg.type === 'ArrowFunctionExpression' ||
-            callbackArg.type === 'FunctionExpression') &&
-          callbackArg.params[1]?.type === 'Identifier'
-        ) {
-          bindings.direntArrayVars.add(callbackArg.params[1].name);
-        }
-      }
-
+      const scope = nodeScopes.get(node);
       const callee = unwrapChain(node.callee);
-      if (callee.type !== 'MemberExpression') {
-        return;
-      }
-      const method = getPropertyName(callee.property, callee.computed);
 
-      // Track entries.forEach/map/filter/...((dirent) => ...)
+      // Recognize `assert.strictEqual(err.code, 'ENOENT')` style checks on error params.
       if (
-        ARRAY_ELEMENT_METHODS.has(method) &&
-        ((callee.object.type === 'Identifier' &&
-          bindings.direntArrayVars.has(callee.object.name)) ||
-          isDirentReaddirCall(callee.object, bindings))
+        callee.type === 'MemberExpression' &&
+        (getPropertyName(callee.property, callee.computed) === 'strictEqual' ||
+          getPropertyName(callee.property, callee.computed) === 'equal') &&
+        node.arguments[0]?.type === 'MemberExpression' &&
+        getPropertyName(node.arguments[0].property, node.arguments[0].computed) === 'code' &&
+        node.arguments[0].object?.type === 'Identifier' &&
+        node.arguments[1]?.type === 'Literal' &&
+        typeof node.arguments[1].value === 'string' &&
+        /^E[A-Z0-9_]+$/.test(node.arguments[1].value)
       ) {
-        const handlerArg = node.arguments[0];
-        if (
-          handlerArg &&
-          (handlerArg.type === 'ArrowFunctionExpression' ||
-            handlerArg.type === 'FunctionExpression') &&
-          handlerArg.params[0]?.type === 'Identifier'
-        ) {
-          bindings.direntVars.add(handlerArg.params[0].name);
+        const binding = scope?.lookup(node.arguments[0].object.name);
+        if (binding && binding.kind === 'shadow') {
+          binding.kind = 'error-object';
         }
-      }
-
-      if (!isHttp2ServerExpr(callee.object, bindings)) {
-        return;
-      }
-      if (method !== 'on' && method !== 'once') {
-        return;
-      }
-      const [eventArg, handlerArg] = node.arguments;
-      if (
-        eventArg &&
-        eventArg.type === 'Literal' &&
-        eventArg.value === 'stream' &&
-        handlerArg &&
-        (handlerArg.type === 'ArrowFunctionExpression' ||
-          handlerArg.type === 'FunctionExpression') &&
-        handlerArg.params[0]?.type === 'Identifier'
-      ) {
-        bindings.http2Streams.add(handlerArg.params[0].name);
       }
     },
   });
 
-  // Pass 3: Track `for (const dirent of entries)` after direntArrayVars is populated.
-  traverseAst(ast, {
-    ForOfStatement(node) {
-      const right = unwrapAwait(node.right);
-      const isDirentIterable =
-        (right?.type === 'Identifier' && bindings.direntArrayVars.has(right.name)) ||
-        isDirentReaddirCall(right, bindings);
-      if (!isDirentIterable) {
-        return;
+  function applyDeclaratorProvenance() {
+    let changed = false;
+
+    for (const { node, enclosingScope, targetScope } of varDeclarators) {
+      if (!node.init) {
+        continue;
+      }
+
+      if (
+        node.id?.type === 'ObjectPattern' &&
+        isProcessObject(node.init, enclosingScope)
+      ) {
+        for (const prop of node.id.properties) {
+          if (prop.type !== 'Property') continue;
+          const keyName = getPropertyName(prop.key, prop.computed);
+          if (keyName === 'assert' && prop.value?.type === 'Identifier') {
+            const prev = targetScope.bindings.get(prop.value.name)?.kind;
+            if (prev !== 'process-assert-alias') {
+              updateBinding(targetScope, prop.value.name, { kind: 'process-assert-alias' });
+              changed = true;
+            }
+          }
+        }
+        continue;
+      }
+
+      if (node.id?.type !== 'Identifier') {
+        continue;
+      }
+      const existing = targetScope.bindings.get(node.id.name);
+      if (existing?.kind === 'local-function') {
+        continue;
+      }
+      if (getRequireSpecifier(node.init)) {
+        continue;
+      }
+
+      const init = unwrapChain(node.init);
+      const prevKind = existing?.kind;
+
+      // Local alias: `const assertFn = process.assert;`
+      if (
+        init?.type === 'MemberExpression' &&
+        getPropertyName(init.property, init.computed) === 'assert' &&
+        isProcessObject(init.object, enclosingScope)
+      ) {
+        if (prevKind !== 'process-assert-alias') {
+          updateBinding(targetScope, node.id.name, { kind: 'process-assert-alias' });
+          changed = true;
+        }
+        continue;
+      }
+
+      // Local options object literal (DEP0194 indirect priority/pseudo-headers).
+      if (init?.type === 'ObjectExpression') {
+        const priorityProp = isObjectOptionWithPriority(init);
+        if (!existing?.objectLiteralNode) {
+          updateBinding(targetScope, node.id.name, {
+            kind: 'non-http2',
+            objectLiteralNode: init,
+            ...(priorityProp ? { priorityProp } : {}),
+          });
+          changed = true;
+        }
+        continue;
+      }
+
+      if (isHttp2SessionExpr(node.init, enclosingScope)) {
+        if (prevKind !== 'http2-session') {
+          updateBinding(targetScope, node.id.name, { kind: 'http2-session' });
+          changed = true;
+        }
+      } else if (isHttp2ServerExpr(node.init, enclosingScope)) {
+        if (prevKind !== 'http2-server') {
+          updateBinding(targetScope, node.id.name, { kind: 'http2-server' });
+          changed = true;
+        }
+      } else if (isHttp2StreamExpr(node.init, enclosingScope)) {
+        if (prevKind !== 'http2-stream') {
+          updateBinding(targetScope, node.id.name, { kind: 'http2-stream' });
+          changed = true;
+        }
+      } else if (isFsDirExpr(node.init, enclosingScope)) {
+        if (prevKind !== 'fs-dir') {
+          updateBinding(targetScope, node.id.name, { kind: 'fs-dir' });
+          changed = true;
+        }
+      } else if (isDirentExpr(node.init, enclosingScope)) {
+        if (prevKind !== 'dirent') {
+          updateBinding(targetScope, node.id.name, { kind: 'dirent' });
+          changed = true;
+        }
+      } else if (isDirentArrayExpr(node.init, enclosingScope)) {
+        if (prevKind !== 'dirent-array') {
+          updateBinding(targetScope, node.id.name, { kind: 'dirent-array' });
+          changed = true;
+        }
+      } else if (isPlainObjectArrayExpr(node.init)) {
+        if (prevKind !== 'plain-object-array') {
+          updateBinding(targetScope, node.id.name, { kind: 'plain-object-array' });
+          changed = true;
+        }
+      } else if (isClearlyNonHttp2Value(node.init, enclosingScope)) {
+        if (prevKind !== 'non-http2' && prevKind !== 'plain-object-array') {
+          updateBinding(targetScope, node.id.name, { kind: 'non-http2' });
+          changed = true;
+        }
+      }
+    }
+
+    return changed;
+  }
+
+  function applyCallAndLoopProvenance() {
+    let changed = false;
+
+    traverseAst(ast, {
+      CallExpression(node) {
+        const scope = nodeScopes.get(node);
+
+        // Callback fs.readdir(dir, { withFileTypes: true }, (err, entries) => ...)
+        if (isDirentReaddirCall(node, scope)) {
+          const cb = unwrapCallbackHandler(node.arguments[2]);
+          if (cb && cb.type !== 'Identifier') {
+            const cbScope = functionScopes.get(cb);
+            if (cb.params[0]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[0].name)?.kind === 'shadow') {
+              updateBinding(cbScope, cb.params[0].name, { kind: 'error-object' });
+              changed = true;
+            }
+            if (cb.params[1]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[1].name)?.kind !== 'dirent-array') {
+              updateBinding(cbScope, cb.params[1].name, { kind: 'dirent-array' });
+              changed = true;
+            }
+          }
+        }
+
+        // Callback fs.opendir(dir, [opts,] (err, dir) => ...)
+        if (isOpendirCall(node, scope)) {
+          const cbArg = node.arguments[node.arguments.length - 1];
+          const cb = unwrapCallbackHandler(cbArg);
+          if (cb && cb.type !== 'Identifier') {
+            const cbScope = functionScopes.get(cb);
+            if (cb.params[0]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[0].name)?.kind === 'shadow') {
+              updateBinding(cbScope, cb.params[0].name, { kind: 'error-object' });
+              changed = true;
+            }
+            if (cb.params[1]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[1].name)?.kind !== 'fs-dir') {
+              updateBinding(cbScope, cb.params[1].name, { kind: 'fs-dir' });
+              changed = true;
+            }
+          }
+        }
+
+        // Callback dir.read((err, dirent) => ...) on proven fs.Dir
+        if (isDirReadCall(node, scope) && node.arguments.length >= 1) {
+          const cb = unwrapCallbackHandler(node.arguments[0]);
+          if (cb && cb.type !== 'Identifier') {
+            const cbScope = functionScopes.get(cb);
+            if (cb.params[0]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[0].name)?.kind === 'shadow') {
+              updateBinding(cbScope, cb.params[0].name, { kind: 'error-object' });
+              changed = true;
+            }
+            if (cb.params[1]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[1].name)?.kind !== 'dirent') {
+              updateBinding(cbScope, cb.params[1].name, { kind: 'dirent' });
+              changed = true;
+            }
+          }
+        }
+
+        // Generic fs.* error-first callbacks: mark param 0 as error-object.
+        if (isFsErrorFirstCall(node, scope)) {
+          const lastArg = node.arguments[node.arguments.length - 1];
+          const cb = unwrapCallbackHandler(lastArg);
+          if (cb && cb.type !== 'Identifier') {
+            const cbScope = functionScopes.get(cb);
+            if (cb.params[0]?.type === 'Identifier' && cbScope?.bindings.get(cb.params[0].name)?.kind === 'shadow') {
+              updateBinding(cbScope, cb.params[0].name, { kind: 'error-object' });
+              changed = true;
+            }
+          } else if (cb?.type === 'Identifier') {
+            errorCallbackIds.add(cb);
+          }
+        }
+
+        const callee = unwrapChain(node.callee);
+        if (callee.type !== 'MemberExpression') {
+          return;
+        }
+        const method = getPropertyName(callee.property, callee.computed);
+
+        // Inline array iteration on proven dirent arrays.
+        if (
+          ARRAY_ELEMENT_METHODS.has(method) &&
+          isDirentArrayExpr(callee.object, scope)
+        ) {
+          const handlerArg = node.arguments[0];
+          if (
+            handlerArg &&
+            (handlerArg.type === 'ArrowFunctionExpression' ||
+              handlerArg.type === 'FunctionExpression')
+          ) {
+            const handlerScope = functionScopes.get(handlerArg);
+            const paramCount = method === 'sort' ? 2 : 1;
+            for (let i = 0; i < paramCount; i += 1) {
+              const p = handlerArg.params[i];
+              if (
+                p?.type === 'Identifier' &&
+                handlerScope?.bindings.get(p.name)?.kind !== 'dirent'
+              ) {
+                updateBinding(handlerScope, p.name, { kind: 'dirent' });
+                changed = true;
+              }
+            }
+          }
+        }
+
+        // Inline array iteration on plain object arrays (e.g. `.map(() => ({ path })).map(d => d.path)`).
+        if (
+          ARRAY_ELEMENT_METHODS.has(method) &&
+          ((callee.object.type === 'Identifier' &&
+            scope?.lookup(callee.object.name)?.kind === 'plain-object-array') ||
+            isPlainObjectArrayExpr(callee.object))
+        ) {
+          const handlerArg = node.arguments[0];
+          if (
+            handlerArg &&
+            (handlerArg.type === 'ArrowFunctionExpression' ||
+              handlerArg.type === 'FunctionExpression')
+          ) {
+            const handlerScope = functionScopes.get(handlerArg);
+            const paramCount = method === 'sort' ? 2 : 1;
+            for (let i = 0; i < paramCount; i += 1) {
+              const p = handlerArg.params[i];
+              if (
+                p?.type === 'Identifier' &&
+                handlerScope?.bindings.get(p.name)?.kind === 'shadow'
+              ) {
+                updateBinding(handlerScope, p.name, { kind: 'non-dirent' });
+                changed = true;
+              }
+            }
+          }
+        }
+
+        // server.on('stream', handler | common.mustCall(handler))
+        if (
+          isHttp2ServerExpr(callee.object, scope) &&
+          (method === 'on' || method === 'once')
+        ) {
+          const [eventArg, handlerArg] = node.arguments;
+          if (eventArg?.type === 'Literal' && eventArg.value === 'stream') {
+            const unwrapped = unwrapCallbackHandler(handlerArg);
+            if (!unwrapped) {
+              return;
+            }
+            if (unwrapped.type === 'Identifier') {
+              streamListenerCallbacks.add(unwrapped);
+            } else {
+              const handlerScope = functionScopes.get(unwrapped);
+              if (
+                unwrapped.params[0]?.type === 'Identifier' &&
+                handlerScope?.bindings.get(unwrapped.params[0].name)?.kind !== 'http2-stream'
+              ) {
+                updateBinding(handlerScope, unwrapped.params[0].name, {
+                  kind: 'http2-stream',
+                });
+                changed = true;
+              }
+            }
+          }
+        }
+      },
+    });
+
+    for (const node of forOfStatements) {
+      const outerScope = nodeScopes.get(node);
+      const loopHeaderScope = controlScopes.get(node) || outerScope;
+      const isDirentFor = isDirentArrayExpr(node.right, outerScope);
+      const isFsDirForAwait = node.await && isFsDirExpr(node.right, outerScope);
+      if (!isDirentFor && !isFsDirForAwait) {
+        continue;
       }
       if (node.left?.type === 'VariableDeclaration') {
         const declarator = node.left.declarations[0];
         if (declarator?.id?.type === 'Identifier') {
-          bindings.direntVars.add(declarator.id.name);
+          const targetScope =
+            node.left.kind === 'var'
+              ? outerScope.nearestFunctionOrModule()
+              : loopHeaderScope;
+          if (targetScope.bindings.get(declarator.id.name)?.kind !== 'dirent') {
+            updateBinding(targetScope, declarator.id.name, { kind: 'dirent' });
+            changed = true;
+          }
         }
       } else if (node.left?.type === 'Identifier') {
-        bindings.direntVars.add(node.left.name);
+        const existing = outerScope?.lookup(node.left.name);
+        if (existing && existing.kind !== 'dirent') {
+          existing.kind = 'dirent';
+          changed = true;
+        }
       }
-    },
-  });
+    }
+
+    return changed;
+  }
+
+  // Initial local provenance passes.
+  applyDeclaratorProvenance();
+  applyCallAndLoopProvenance();
+
+  // Pass 4: Collect all references to file-local functions once.
+  if (localFunctions.length > 0) {
+    traverseAst(ast, {
+      Identifier(idNode, ancestors) {
+        const parent = ancestors[ancestors.length - 1] || null;
+        if (
+          isPropertyValuePosition(idNode, parent) ||
+          isParameterIdentifier(idNode, parent)
+        ) {
+          return;
+        }
+        const scope = nodeScopes.get(idNode);
+        const binding = scope?.lookup(idNode.name);
+        if (!binding || binding.kind !== 'local-function') {
+          return;
+        }
+        if (
+          parent?.type === 'ExportSpecifier' ||
+          parent?.type === 'ExportDefaultDeclaration'
+        ) {
+          binding.exported = true;
+          return;
+        }
+        if (streamListenerCallbacks.has(idNode)) {
+          binding.http2StreamListenerUse = true;
+          return;
+        }
+        if (errorCallbackIds.has(idNode)) {
+          binding.errorFirstCallbackUse = true;
+          return;
+        }
+        if (parent?.type === 'CallExpression' && parent.callee === idNode) {
+          binding.calls.push({ callNode: parent, scope, args: parent.arguments });
+          return;
+        }
+        if (
+          parent?.type === 'CallExpression' &&
+          parent.arguments[0] === idNode &&
+          parent.callee.type === 'MemberExpression' &&
+          ARRAY_ELEMENT_METHODS.has(
+            getPropertyName(parent.callee.property, parent.callee.computed),
+          )
+        ) {
+          binding.arrayCallbackUses.push({
+            callNode: parent,
+            scope,
+            arrayExpr: parent.callee.object,
+          });
+          return;
+        }
+        binding.escapes = true;
+      },
+    });
+
+    // Bounded fixed-point propagation (max 3 rounds) for return types,
+    // multi-hop helper chains, wrapped HTTP/2 stream listeners, and fs params.
+    for (let round = 0; round < MAX_PROPAGATION_ROUNDS; round += 1) {
+      let changed = false;
+
+      // Propagate return provenance for simple file-local helper functions.
+      for (const fnInfo of localFunctions) {
+        const fnScope = functionScopes.get(fnInfo.fnNode);
+        if (!fnScope) continue;
+        const returns = getDirectReturnExpressions(fnInfo.fnNode);
+        if (returns.length === 0) continue;
+
+        if (
+          !fnInfo.returnsDirentArray &&
+          returns.every((arg) => arg && isDirentArrayExpr(arg, nodeScopes.get(arg) || fnScope))
+        ) {
+          fnInfo.returnsDirentArray = true;
+          changed = true;
+        }
+        if (
+          !fnInfo.returnsFsDir &&
+          returns.every((arg) => arg && isFsDirExpr(arg, nodeScopes.get(arg) || fnScope))
+        ) {
+          fnInfo.returnsFsDir = true;
+          changed = true;
+        }
+        if (
+          !fnInfo.returnsDirent &&
+          returns.every((arg) => arg && isDirentExpr(arg, nodeScopes.get(arg) || fnScope))
+        ) {
+          fnInfo.returnsDirent = true;
+          changed = true;
+        }
+      }
+
+      // Propagate parameter provenance for non-exported, non-escaping helpers.
+      for (const fnInfo of localFunctions) {
+        if (fnInfo.exported || fnInfo.escapes) {
+          continue;
+        }
+        const fnScope = functionScopes.get(fnInfo.fnNode);
+        if (!fnScope) {
+          continue;
+        }
+
+        // Wrapped or direct HTTP/2 stream listener callback.
+        if (
+          fnInfo.http2StreamListenerUse &&
+          fnInfo.calls.length === 0 &&
+          fnInfo.arrayCallbackUses.length === 0 &&
+          !fnInfo.errorFirstCallbackUse &&
+          fnInfo.fnNode.params[0]?.type === 'Identifier'
+        ) {
+          const pName = fnInfo.fnNode.params[0].name;
+          if (fnScope.bindings.get(pName)?.kind !== 'http2-stream') {
+            updateBinding(fnScope, pName, {
+              kind: 'http2-stream',
+              fromStreamListener: true,
+            });
+            changed = true;
+          }
+        }
+
+        // Named error-first callback passed directly or via wrapper to fs.* API.
+        if (
+          fnInfo.errorFirstCallbackUse &&
+          fnInfo.calls.length === 0 &&
+          fnInfo.arrayCallbackUses.length === 0 &&
+          !fnInfo.http2StreamListenerUse &&
+          fnInfo.fnNode.params[0]?.type === 'Identifier'
+        ) {
+          const pName = fnInfo.fnNode.params[0].name;
+          if (fnScope.bindings.get(pName)?.kind === 'shadow') {
+            updateBinding(fnScope, pName, { kind: 'error-object' });
+            changed = true;
+          }
+        }
+
+        // Named callback passed exclusively to proven dirent arrays.
+        if (
+          fnInfo.arrayCallbackUses.length > 0 &&
+          fnInfo.calls.length === 0 &&
+          !fnInfo.http2StreamListenerUse &&
+          !fnInfo.errorFirstCallbackUse &&
+          fnInfo.fnNode.params[0]?.type === 'Identifier'
+        ) {
+          const allDirentArrays = fnInfo.arrayCallbackUses.every((use) =>
+            isDirentArrayExpr(use.arrayExpr, use.scope),
+          );
+          if (allDirentArrays) {
+            const pName = fnInfo.fnNode.params[0].name;
+            if (fnScope.bindings.get(pName)?.kind !== 'dirent') {
+              updateBinding(fnScope, pName, {
+                kind: 'dirent',
+                fromNamedCallback: true,
+              });
+              changed = true;
+            }
+          }
+        }
+
+        // Parameter provenance when all calls agree (no mixed/escaping sites).
+        if (
+          fnInfo.calls.length > 0 &&
+          fnInfo.arrayCallbackUses.length === 0 &&
+          !fnInfo.http2StreamListenerUse &&
+          !fnInfo.errorFirstCallbackUse
+        ) {
+          for (let i = 0; i < fnInfo.fnNode.params.length; i += 1) {
+            const param = fnInfo.fnNode.params[i];
+            if (param.type !== 'Identifier') {
+              continue;
+            }
+            const currentKind = fnScope.bindings.get(param.name)?.kind;
+            if (
+              fnInfo.calls.every(
+                (call) =>
+                  call.args.length > i &&
+                  isFsObject(call.args[i], call.scope, { requireExplicitBinding: true }),
+              )
+            ) {
+              if (currentKind !== 'fs-namespace') {
+                updateBinding(fnScope, param.name, {
+                  kind: 'fs-namespace',
+                  fromParamProvenance: true,
+                });
+                changed = true;
+              }
+            } else if (
+              fnInfo.calls.every(
+                (call) =>
+                  call.args.length > i &&
+                  isDirentArrayExpr(call.args[i], call.scope),
+              )
+            ) {
+              if (currentKind !== 'dirent-array') {
+                updateBinding(fnScope, param.name, {
+                  kind: 'dirent-array',
+                  fromParamProvenance: true,
+                });
+                changed = true;
+              }
+            } else if (
+              fnInfo.calls.every(
+                (call) =>
+                  call.args.length > i &&
+                  isDirentExpr(call.args[i], call.scope),
+              )
+            ) {
+              if (currentKind !== 'dirent') {
+                updateBinding(fnScope, param.name, {
+                  kind: 'dirent',
+                  fromParamProvenance: true,
+                });
+                changed = true;
+              }
+            } else if (
+              fnInfo.calls.every(
+                (call) =>
+                  call.args.length > i &&
+                  isFsDirExpr(call.args[i], call.scope),
+              )
+            ) {
+              if (currentKind !== 'fs-dir') {
+                updateBinding(fnScope, param.name, {
+                  kind: 'fs-dir',
+                  fromParamProvenance: true,
+                });
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+
+      if (applyDeclaratorProvenance()) changed = true;
+      if (applyCallAndLoopProvenance()) changed = true;
+
+      if (!changed) {
+        break;
+      }
+    }
+  }
 
   bindingsCache.set(ast, bindings);
   return bindings;
@@ -612,15 +1916,23 @@ const dep0178DirentPathRule = {
     const bindings = analyzeNodeBindings(context.ast);
 
     return {
-      MemberExpression(node) {
+      MemberExpression(node, ancestors) {
         const propName = getPropertyName(node.property, node.computed);
         if (propName !== 'path') {
           return;
         }
 
+        const scope = bindings.nodeScopes.get(node);
+        const isConfirmedDirent = isDirentReceiver(node.object, scope);
+        if (
+          !isConfirmedDirent &&
+          isDemonstrablyNonDirentPathAccess(node, ancestors, scope)
+        ) {
+          return;
+        }
+
         const matchedCode = context.getSnippet(node);
         const objectSnippet = context.getSnippet(node.object);
-        const isConfirmedDirent = isDirentReceiver(node.object, bindings);
 
         context.report(
           createFinding({
@@ -641,7 +1953,7 @@ const dep0178DirentPathRule = {
               ? CONFIDENCE.CONFIRMED
               : CONFIDENCE.POTENTIAL,
             message: isConfirmedDirent
-              ? 'Confirmed fs.Dirent .path access from readdir({ withFileTypes: true }). Replace with .parentPath.'
+              ? 'Confirmed fs.Dirent .path access. Replace with .parentPath.'
               : 'Potential fs.Dirent .path access. Receiver type cannot be proven statically; if this is an fs.Dirent instance, use .parentPath.',
           }),
         );
@@ -666,19 +1978,23 @@ const dep0100ProcessAssertRule = {
 
     return {
       CallExpression(node) {
+        const scope = bindings.nodeScopes.get(node);
         const callee = unwrapChain(node.callee);
         let matched = false;
 
         if (callee.type === 'MemberExpression') {
           const propName = getPropertyName(callee.property, callee.computed);
-          if (propName === 'assert' && isProcessObject(callee.object, bindings)) {
+          if (propName === 'assert' && isProcessObject(callee.object, scope)) {
             matched = true;
           }
-        } else if (
-          callee.type === 'Identifier' &&
-          bindings.processAssertAliases.has(callee.name)
-        ) {
-          matched = true;
+        } else if (callee.type === 'Identifier') {
+          const binding = scope?.lookup(callee.name);
+          if (
+            binding?.kind === 'process-assert-alias' &&
+            !bindings.reassignedBindings.has(binding)
+          ) {
+            matched = true;
+          }
         }
 
         if (!matched) {
@@ -747,16 +2063,23 @@ const dep0194Http2PriorityRule = {
 
     return {
       CallExpression(node) {
+        const scope = bindings.nodeScopes.get(node);
         const callee = unwrapChain(node.callee);
 
-        // 1. http2.connect(authority, { priority: ... })
-        if (isHttp2NamespaceOrCall(callee, bindings, 'connect')) {
-          const priorityProp = isObjectOptionWithPriority(node.arguments[1]);
-          if (priorityProp) {
+        // 1. http2.connect(authority, { priority: ... } | optsVar)
+        if (isHttp2NamespaceOrCall(callee, scope, 'connect')) {
+          const priorityMatch = resolvePriorityOption(
+            node.arguments[1],
+            scope,
+            bindings,
+          );
+          if (priorityMatch) {
             reportPriority(
-              priorityProp,
+              priorityMatch.reportNode,
               CONFIDENCE.CONFIRMED,
-              'The priority option in http2.connect() was removed in Node.js 24.2.',
+              priorityMatch.isIndirect
+                ? 'The priority option passed via variable to http2.connect() was removed in Node.js 24.2.'
+                : 'The priority option in http2.connect() was removed in Node.js 24.2.',
               'Remove the priority option from http2.connect().',
             );
           }
@@ -771,7 +2094,7 @@ const dep0194Http2PriorityRule = {
 
         // 2. stream.priority(...)
         if (methodName === 'priority') {
-          if (isHttp2StreamExpr(callee.object, bindings)) {
+          if (isHttp2StreamExpr(callee.object, scope)) {
             reportPriority(
               node,
               CONFIDENCE.CONFIRMED,
@@ -781,37 +2104,50 @@ const dep0194Http2PriorityRule = {
             return;
           }
 
-          if (
-            callee.object.type === 'Identifier' &&
-            STREAM_NAME_PATTERN.test(callee.object.name)
-          ) {
-            reportPriority(
-              node,
-              CONFIDENCE.POTENTIAL,
-              'Potential HTTP/2 stream.priority() call. Verify whether the receiver is an Http2Stream.',
-              'Remove the call if this is an HTTP/2 stream.',
-            );
+          if (callee.object.type === 'Identifier') {
+            const receiverBinding = scope?.lookup(callee.object.name);
+            if (receiverBinding?.kind === 'non-http2') {
+              return;
+            }
+            if (STREAM_NAME_PATTERN.test(callee.object.name)) {
+              reportPriority(
+                node,
+                CONFIDENCE.POTENTIAL,
+                'Potential HTTP/2 stream.priority() call. Verify whether the receiver is an Http2Stream.',
+                'Remove the call if this is an HTTP/2 stream.',
+              );
+            }
           }
           return;
         }
 
-        // 3. session.request(headers, { priority: ... })
+        // 3. session.request(headers, { priority: ... } | optsVar)
         if (methodName === 'request') {
-          const priorityProp = isObjectOptionWithPriority(node.arguments[1]);
-          if (!priorityProp) {
+          const priorityMatch = resolvePriorityOption(
+            node.arguments[1],
+            scope,
+            bindings,
+          );
+          if (!priorityMatch) {
             return;
           }
 
-          if (isHttp2SessionExpr(callee.object, bindings)) {
+          const hasPseudoHeaders =
+            bindings.hasHttp2Import &&
+            hasHttp2PseudoHeader(node.arguments[0], scope, bindings);
+
+          if (isHttp2SessionExpr(callee.object, scope) || hasPseudoHeaders) {
             reportPriority(
-              priorityProp,
+              priorityMatch.reportNode,
               CONFIDENCE.CONFIRMED,
-              'The priority option in HTTP/2 session.request() was removed in Node.js 24.2.',
+              priorityMatch.isIndirect
+                ? 'The priority option passed via variable to HTTP/2 session.request() was removed in Node.js 24.2.'
+                : 'The priority option in HTTP/2 session.request() was removed in Node.js 24.2.',
               'Remove the priority option from session.request().',
             );
           } else if (bindings.hasHttp2Import) {
             reportPriority(
-              priorityProp,
+              priorityMatch.reportNode,
               CONFIDENCE.POTENTIAL,
               'Potential HTTP/2 session.request() priority option in a file importing http2.',
               'Remove the priority option if this targets an HTTP/2 session.',
@@ -820,23 +2156,29 @@ const dep0194Http2PriorityRule = {
           return;
         }
 
-        // 4. client.settings({ priority: ... }) / session.settings({ priority: ... })
+        // 4. client.settings({ priority: ... } | optsVar)
         if (methodName === 'settings') {
-          const priorityProp = isObjectOptionWithPriority(node.arguments[0]);
-          if (!priorityProp) {
+          const priorityMatch = resolvePriorityOption(
+            node.arguments[0],
+            scope,
+            bindings,
+          );
+          if (!priorityMatch) {
             return;
           }
 
-          if (isHttp2SessionExpr(callee.object, bindings)) {
+          if (isHttp2SessionExpr(callee.object, scope)) {
             reportPriority(
-              priorityProp,
+              priorityMatch.reportNode,
               CONFIDENCE.CONFIRMED,
-              'The priority setting in HTTP/2 session.settings() was removed in Node.js 24.2.',
+              priorityMatch.isIndirect
+                ? 'The priority setting passed via variable to HTTP/2 session.settings() was removed in Node.js 24.2.'
+                : 'The priority setting in HTTP/2 session.settings() was removed in Node.js 24.2.',
               'Remove the priority option from session.settings().',
             );
           } else if (bindings.hasHttp2Import) {
             reportPriority(
-              priorityProp,
+              priorityMatch.reportNode,
               CONFIDENCE.POTENTIAL,
               'Potential HTTP/2 session.settings() priority option in a file importing http2.',
               'Remove the priority option if this targets an HTTP/2 session.',
@@ -888,7 +2230,8 @@ const dep0176FsAccessConstantsRule = {
         if (!propName || !FS_ACCESS_CONSTANTS.has(propName)) {
           return;
         }
-        if (!isFsObject(node.object, bindings)) {
+        const scope = bindings.nodeScopes.get(node);
+        if (!isFsObject(node.object, scope)) {
           return;
         }
 

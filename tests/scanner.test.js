@@ -287,3 +287,418 @@ describe('scanProject - multiple files, syntax errors, and skipped directories',
     assert.match(report, /DEP0100/);
   });
 });
+
+describe('Phase 13 - lexical scope tracking', () => {
+  it('ignores shadowed process/fs/http2 parameters without poisoning outer or sibling scopes', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      "import http2 from 'node:http2';",
+      'function outer(target) {',
+      '  function innerShadow(process, fs, http2) {',
+      '    process.assert(true);',
+      "    http2.connect('https://example.com', { priority: true });",
+      '    return fs.F_OK;',
+      '  }',
+      '  const arrowShadow = (process = { assert() {} }) => process.assert(true);',
+      '  {',
+      '    const process = { assert() {} };',
+      '    const fs = { F_OK: 0 };',
+      '    process.assert(true);',
+      '    const v = fs.F_OK;',
+      '    void v;',
+      '  }',
+      '  process.assert(true);',
+      '  fs.accessSync(target, fs.F_OK);',
+      "  http2.connect('https://example.com', { priority: true });",
+      '  return [innerShadow, arrowShadow];',
+      '}',
+      'export { outer };',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'scopes.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '17:DEP0100:confirmed',
+        '18:DEP0176:confirmed',
+        '19:DEP0194:confirmed',
+      ],
+    );
+  });
+
+  it('handles destructured and rest parameter shadowing', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      'function f({ process, fs: fsLocal }) {',
+      '  process.assert(true);',
+      '  return fsLocal.F_OK;',
+      '}',
+      'function g(...fs) {',
+      '  return fs.F_OK;',
+      '}',
+      'export { f, g, fs };',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'destruct-shadow.mjs');
+    assert.equal(error, null);
+    assert.equal(findings.length, 0);
+  });
+});
+
+describe('Phase 13 - DEP0194 contextual detection and indirect options', () => {
+  it('suppresses locally created non-HTTP/2 stream objects', async () => {
+    const code = [
+      'function makeEncoder() {',
+      '  return { priority() {} };',
+      '}',
+      'export function run() {',
+      '  const stream = makeEncoder();',
+      "  stream.priority({ qos: 'high' });",
+      '  const h2stream = { priority() {} };',
+      '  h2stream.priority({ level: 2 });',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'non-h2-stream.mjs');
+    assert.equal(error, null);
+    assert.equal(findings.length, 0);
+  });
+
+  it('detects indirect priority options with HTTP/2 context and ignores reassigned or unrelated options', async () => {
+    const code = [
+      "import http2 from 'node:http2';",
+      'export function sendWithOpts(client) {',
+      '  const reqOpts = { priority: { weight: 16 } };',
+      "  return client.request({ ':path': '/' }, reqOpts);",
+      '}',
+      'export function connectWithOpts(url) {',
+      '  const connOpts = { priority: true };',
+      '  return http2.connect(url, connOpts);',
+      '}',
+      'export function reassignedOpts(url) {',
+      '  let opts = { priority: true };',
+      '  opts = { rejectUnauthorized: true };',
+      '  return http2.connect(url, opts);',
+      '}',
+      'export function nonHttp2Request(api) {',
+      '  const reqOpts = { priority: 1 };',
+      "  return api.request({ url: '/items' }, reqOpts);",
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'h2-indirect.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '4:DEP0194:confirmed',
+        '8:DEP0194:confirmed',
+        '17:DEP0194:potential',
+      ],
+    );
+  });
+
+  it('ignores indirect options named reqOpts when http2 is not imported', async () => {
+    const code = [
+      'export function callApi(client) {',
+      '  const reqOpts = { priority: 1 };',
+      "  return client.request({ url: '/foo' }, reqOpts);",
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'rest-opts.mjs');
+    assert.equal(error, null);
+    assert.equal(findings.length, 0);
+  });
+});
+
+describe('Phase 13 - local process.assert alias tracking', () => {
+  it('detects reliable local aliases and destructuring from process.assert', async () => {
+    const code = [
+      'export function aliased(ok) {',
+      '  const assertFn = process.assert;',
+      '  assertFn(ok);',
+      '}',
+      'export function destructured(ok) {',
+      '  const { assert: pAssert } = process;',
+      '  pAssert(ok);',
+      '}',
+      'export function shadowedBase(process, ok) {',
+      '  const assertFn = process.assert;',
+      '  assertFn(ok);',
+      '}',
+      'export function shadowedAlias(ok) {',
+      '  const assertFn = process.assert;',
+      '  const run = (assertFn) => assertFn(ok);',
+      '  return run;',
+      '}',
+      'export function reassigned(ok) {',
+      '  let assertFn = process.assert;',
+      '  assertFn = console.assert;',
+      '  assertFn(ok);',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'process-alias.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '3:DEP0100:confirmed',
+        '7:DEP0100:confirmed',
+      ],
+    );
+  });
+});
+
+describe('Phase 13 - named callback resolution (DEP0178)', () => {
+  it('promotes a non-escaping named Dirent callback to confirmed without cross-function pollution', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      'function formatDirent(entry) {',
+      '  return entry.path;',
+      '}',
+      'export function walk(dir) {',
+      '  const entries = fs.readdirSync(dir, { withFileTypes: true });',
+      '  return entries.map(formatDirent);',
+      '}',
+      'export function unrelated(entry) {',
+      '  return entry.path;',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'named-dirent.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '3:DEP0178:confirmed',
+        '10:DEP0178:potential',
+      ],
+    );
+  });
+
+  it('keeps callback as potential when exported or reused with non-Dirent arrays', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      'export function exportedFmt(d) {',
+      '  return d.path;',
+      '}',
+      'function sharedFmt(d) {',
+      '  return d.path;',
+      '}',
+      'export function run(dir, requests) {',
+      '  const entries = fs.readdirSync(dir, { withFileTypes: true });',
+      '  return [entries.map(exportedFmt), entries.map(sharedFmt), requests.map(sharedFmt)];',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'ambiguous-dirent.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '3:DEP0178:potential',
+        '6:DEP0178:potential',
+      ],
+    );
+  });
+});
+
+describe('Phase 13 - function argument provenance (DEP0176)', () => {
+  it('promotes parameter to confirmed fs namespace when every call passes proven node:fs', async () => {
+    const code = [
+      "const fileApi = require('node:fs');",
+      'function checkViaParam(fsParam, target) {',
+      '  return fsParam.X_OK;',
+      '}',
+      'function callIt(target) {',
+      '  return checkViaParam(fileApi, target);',
+      '}',
+      'module.exports = { callIt };',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'fs-param.cjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      ['3:DEP0176:confirmed'],
+    );
+  });
+
+  it('does not promote parameter when helper is exported or called with non-fs arguments', async () => {
+    const code = [
+      "const fileApi = require('node:fs');",
+      'function exportedHelper(fsParam) {',
+      '  return fsParam.X_OK;',
+      '}',
+      'function mixedHelper(fsParam) {',
+      '  return fsParam.X_OK;',
+      '}',
+      'function run(otherObj) {',
+      '  mixedHelper(fileApi);',
+      '  mixedHelper(otherObj);',
+      '  exportedHelper(fileApi);',
+      '}',
+      'module.exports = { exportedHelper, run };',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'fs-param-neg.cjs');
+    assert.equal(error, null);
+    assert.equal(findings.length, 0);
+  });
+});
+
+describe('Phase 15 - opendir/Dir provenance, multi-hop Dirent chains, wrapped HTTP/2 listeners, and DEP0178 noise reduction', () => {
+  it('detects confirmed DEP0178 from opendirSync/readSync, async opendir/read, for-await, and callbacks, while ignoring generic read() and dir.path', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      "import fsp from 'node:fs/promises';",
+      'export function syncWalk(target) {',
+      '  const dir = fs.opendirSync(target);',
+      '  const entry = dir.readSync();',
+      '  const dirPath = dir.path;',
+      '  return [entry.path, dirPath];',
+      '}',
+      'export async function asyncWalk(target) {',
+      '  const dir = await fsp.opendir(target);',
+      '  const first = await dir.read();',
+      '  for await (const item of dir) {',
+      '    console.log(item.path);',
+      '  }',
+      '  return first.path;',
+      '}',
+      'export function callbackWalk(target) {',
+      '  fs.opendir(target, (err, dir) => {',
+      '    if (err) return err.path;',
+      '    dir.read((readErr, dirent) => {',
+      '      if (readErr) return readErr.path;',
+      '      return dirent.path;',
+      '    });',
+      '  });',
+      '}',
+      'export function genericRead(reader) {',
+      '  const item = reader.readSync();',
+      '  return item.path;',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'opendir-cases.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '7:DEP0178:confirmed',
+        '13:DEP0178:confirmed',
+        '15:DEP0178:confirmed',
+        '22:DEP0178:confirmed',
+        '28:DEP0178:potential',
+      ],
+    );
+  });
+
+  it('tracks bounded multi-hop Dirent helper chains and keeps exported or mixed helpers potential', async () => {
+    const code = [
+      "import fs from 'node:fs';",
+      'function getDirents(directory) {',
+      '  return fs.readdirSync(directory, { withFileTypes: true });',
+      '}',
+      'function passThrough(entries) {',
+      '  return entries;',
+      '}',
+      'function getDirentPath(dirent) {',
+      '  return dirent.path;',
+      '}',
+      'export function exportedHelper(dirent) {',
+      '  return dirent.path;',
+      '}',
+      'function mixedHelper(item) {',
+      '  return item.path;',
+      '}',
+      'export function run(directory, other) {',
+      '  const entries = passThrough(getDirents(directory));',
+      '  return [',
+      '    entries.map(getDirentPath),',
+      '    entries.map(exportedHelper),',
+      '    entries.map(mixedHelper),',
+      '    other.map(mixedHelper),',
+      '  ];',
+      '}',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'multihop-dirent.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '9:DEP0178:confirmed',
+        '12:DEP0178:potential',
+        '15:DEP0178:potential',
+      ],
+    );
+  });
+
+  it('promotes wrapped HTTP/2 stream listeners only for proven HTTP/2 servers and known wrappers', async () => {
+    const code = [
+      "import http2 from 'node:http2';",
+      'const server = http2.createServer();',
+      'function onStream(stream) {',
+      '  stream.priority({ weight: 8 });',
+      '}',
+      'function onUnknownWrapped(stream) {',
+      '  stream.priority({ weight: 4 });',
+      '}',
+      'function onOtherEmitter(stream) {',
+      '  stream.priority({ weight: 2 });',
+      '}',
+      "server.on('stream', common.mustCall(onStream));",
+      "server.on('stream', customWrapper(onUnknownWrapped));",
+      "otherEmitter.on('stream', common.mustCall(onOtherEmitter));",
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'wrapped-h2.mjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}`),
+      [
+        '4:DEP0194:confirmed',
+        '7:DEP0194:potential',
+        '10:DEP0194:potential',
+      ],
+    );
+  });
+
+  it('suppresses demonstrably non-Dirent .path accesses without suppressing unknown receivers', async () => {
+    const code = [
+      "const helper = require('./helper');",
+      "const fs = require('node:fs');",
+      'class View {',
+      '  render() {',
+      '    this.path = "/home";',
+      '    return this.path;',
+      '  }',
+      '}',
+      'function testErrors(url, unknownReq) {',
+      '  url.path = null;',
+      '  try {',
+      '    throw new Error("x");',
+      '  } catch (err) {',
+      '    console.log(err.path);',
+      '  }',
+      '  fs.access("/x", (err) => {',
+      '    if (err) console.log(err.path);',
+      '  });',
+      '  console.log(helper.path, View.prototype.path, unknownReq.path);',
+      '}',
+      'module.exports = { View, testErrors };',
+    ].join('\n');
+
+    const { findings, error } = await scanSnippet(code, 'non-dirent-paths.cjs');
+    assert.equal(error, null);
+    assert.deepEqual(
+      findings.map((f) => `${f.line}:${f.ruleId}:${f.confidence}:${f.matchedCode}`),
+      ['19:DEP0178:potential:unknownReq.path'],
+    );
+  });
+});
