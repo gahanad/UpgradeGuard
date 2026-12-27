@@ -181,9 +181,9 @@ export function createGeminiProvider(options = {}) {
     DEFAULT_GEMINI_MAX_RETRIES,
   );
 
-  if (!apiKey) {
+  if (!apiKey || apiKey === 'your_gemini_api_key_here') {
     throw new LLMProviderError(
-      'Missing GEMINI_API_KEY. Set GEMINI_API_KEY in your environment or .env file.',
+      'Missing or placeholder GEMINI_API_KEY. Copy .env.example to .env and set a valid GEMINI_API_KEY.',
       { code: 'MISSING_API_KEY', provider: 'gemini' },
     );
   }

@@ -36,14 +36,24 @@ async function pathExists(filePath) {
   }
 }
 
-function buildRuntimeEnv(nodeDir) {
+const REDACTED_CHILD_ENV_KEYS = Object.freeze([
+  'GEMINI_API_KEY',
+  'LLM_API_KEY',
+  'EMBEDDING_API_KEY',
+]);
+
+export function buildRuntimeEnv(nodeDir, sourceEnv = process.env) {
   const pathKey =
-    Object.keys(process.env).find((key) => key.toLowerCase() === 'path') || 'PATH';
-  const existingPath = process.env[pathKey] || '';
-  return {
-    ...process.env,
+    Object.keys(sourceEnv).find((key) => key.toLowerCase() === 'path') || 'PATH';
+  const existingPath = sourceEnv[pathKey] || '';
+  const childEnv = {
+    ...sourceEnv,
     [pathKey]: `${nodeDir}${path.delimiter}${existingPath}`,
   };
+  for (const key of REDACTED_CHILD_ENV_KEYS) {
+    delete childEnv[key];
+  }
+  return childEnv;
 }
 
 function resolveInvocation(discovery, runtime) {

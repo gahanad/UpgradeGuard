@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { resolveSafeFilePath } from './applyApprovedPatches.js';
 import {
   APPROVAL_STATUS,
   createFixProposalModel,
@@ -39,9 +40,13 @@ async function readSourceLineSnippet(rootDir, filePath, startLine, endLine) {
     return null;
   }
 
-  const resolvedPath = path.resolve(baseDir, filePath);
+  const safeCheck = await resolveSafeFilePath(baseDir, filePath);
+  if (!safeCheck.ok) {
+    return null;
+  }
+
   try {
-    const content = await fs.readFile(resolvedPath, 'utf8');
+    const content = await fs.readFile(safeCheck.fullPath, 'utf8');
     const lines = content.split(/\r?\n/);
     if (startLine > lines.length) {
       return null;

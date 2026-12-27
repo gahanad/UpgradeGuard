@@ -61,6 +61,10 @@ async function runCli() {
     console.log(`Chunk IDs:           ${summary.ids.join(', ')}`);
   } catch (error) {
     console.error(`RAG ingestion failed: ${error.message}`);
+    console.error('  Why:  The local ChromaDB server may not be running or reachable.');
+    console.error(
+      '  Next: Start ChromaDB with "npm run rag:serve" (Windows) or ".venv/bin/chroma run --path ./knowledge/chroma-data --host 127.0.0.1 --port 8000" (POSIX), then re-run "npm run rag:ingest".',
+    );
     process.exitCode = 1;
   }
 }

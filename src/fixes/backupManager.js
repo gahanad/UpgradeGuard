@@ -99,6 +99,11 @@ export async function createVerifiedBackup({
   }
 }
 
+function isStrictSubPath(rootDir, targetPath) {
+  const rel = path.relative(path.resolve(rootDir), path.resolve(targetPath));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 /**
  * Restore modified files from a verified backup directory and re-verify
  * every restored file's SHA-256 hash against the backup manifest.
@@ -125,7 +130,30 @@ export async function rollbackFromBackup({
       continue;
     }
 
-    const backupFilePath = path.join(backupDir, entry.backupRelativePath);
+    if (
+      !entry.backupRelativePath ||
+      typeof entry.backupRelativePath !== 'string' ||
+      entry.backupRelativePath.includes('\0') ||
+      path.isAbsolute(entry.backupRelativePath) ||
+      !isStrictSubPath(backupDir, path.resolve(backupDir, entry.backupRelativePath))
+    ) {
+      failed.push({ filePath: relPath, reason: 'Invalid backup manifest path (escapes backup directory).' });
+      continue;
+    }
+
+    if (
+      !relPath ||
+      typeof relPath !== 'string' ||
+      relPath.includes('\0') ||
+      path.isAbsolute(relPath) ||
+      /^[A-Za-z]:/.test(relPath) ||
+      !isStrictSubPath(originalProjectDir, path.resolve(originalProjectDir, relPath))
+    ) {
+      failed.push({ filePath: relPath, reason: 'Invalid restore target path (escapes original project directory).' });
+      continue;
+    }
+
+    const backupFilePath = path.resolve(backupDir, entry.backupRelativePath);
     const targetFilePath = path.resolve(originalProjectDir, relPath);
     const tempPath = path.join(
       path.dirname(targetFilePath),

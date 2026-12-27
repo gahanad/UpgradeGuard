@@ -209,6 +209,10 @@ async function runCli() {
     console.log(formatEvidence(result));
   } catch (error) {
     console.error(`RAG query failed: ${error.message}`);
+    console.error('  Why:  The local ChromaDB server may not be running or reachable.');
+    console.error(
+      '  Next: Start ChromaDB with "npm run rag:serve" (Windows) or ".venv/bin/chroma run --path ./knowledge/chroma-data --host 127.0.0.1 --port 8000" (POSIX), and ensure "npm run rag:ingest" has been run.',
+    );
     process.exitCode = 1;
   }
 }

@@ -195,8 +195,8 @@ export function formatProposalsList(proposals, storePath = DEFAULT_PROPOSALS_STO
   }
 
   lines.push('Next steps (approval only records a decision; no files are modified):');
-  lines.push('  node src/cli/index.js approve <proposal-id> [--reviewed] [--note "<reason>"]');
-  lines.push('  node src/cli/index.js reject <proposal-id> [--note "<reason>"]');
+  lines.push('  npm start -- approve <proposal-id> [--reviewed] [--note "<reason>"]');
+  lines.push('  npm start -- reject <proposal-id> [--note "<reason>"]');
 
   return lines.join('\n');
 }

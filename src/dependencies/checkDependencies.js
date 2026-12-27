@@ -310,12 +310,21 @@ export async function checkDependencies(
     let installedExists = false;
 
     if (hasNodeModules) {
-      const depPkgPath = path.join(nodeModulesPath, ...dep.name.split('/'), 'package.json');
-      const depPkg = await readJsonIfExists(depPkgPath);
-      if (depPkg.exists && depPkg.data) {
-        installedExists = true;
-        installedVersion = depPkg.data.version ?? null;
-        installedEnginesNode = depPkg.data.engines?.node ?? null;
+      const depPkgPath = path.resolve(
+        nodeModulesPath,
+        ...dep.name.split('/'),
+        'package.json',
+      );
+      const relDepPath = path.relative(path.resolve(nodeModulesPath), depPkgPath);
+      const isContained =
+        relDepPath !== '' && !relDepPath.startsWith('..') && !path.isAbsolute(relDepPath);
+      if (isContained) {
+        const depPkg = await readJsonIfExists(depPkgPath);
+        if (depPkg.exists && depPkg.data) {
+          installedExists = true;
+          installedVersion = depPkg.data.version ?? null;
+          installedEnginesNode = depPkg.data.engines?.node ?? null;
+        }
       }
     }
 

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { resolveSafeFilePath } from '../fixes/applyApprovedPatches.js';
 import { checkDependencies } from '../dependencies/checkDependencies.js';
 import { assessFindingImpact } from './assessFinding.js';
 import { normalizeNodeVersion } from './nodeVersion.js';
@@ -23,7 +24,12 @@ async function getSourceContext(rootDir, finding, fileLinesCache, radius = 3) {
     return finding.matchedCode ?? null;
   }
 
-  const fullPath = path.resolve(rootDir, finding.filePath);
+  const safeCheck = await resolveSafeFilePath(rootDir, finding.filePath);
+  if (!safeCheck.ok) {
+    return finding.matchedCode ?? null;
+  }
+
+  const fullPath = safeCheck.fullPath;
   let lines = fileLinesCache.get(fullPath);
 
   if (lines === undefined) {
