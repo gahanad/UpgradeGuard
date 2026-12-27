@@ -1,0 +1,188 @@
+{
+  "datasetName": "UpgradeGuard Phase 16 Independent Holdout Validation Dataset",
+  "collectedAt": "2026-12-27",
+  "upgradeTarget": "Node.js 22.19.0 -> 24.18.0",
+  "overlapWithPhase14": "none",
+  "selectionPolicy": "Repositories were selected solely for category diversity, coding style, module/compatibility age, and permissive licensing BEFORE inspecting source contents or running the scanner.",
+  "frozenImplementation": {
+    "gitHead": "d3b669609483d13b657a6912f41b6da2ec169840",
+    "note": "Working tree contains frozen Phase 13-15 changes; SHA-256 hashes recorded prior to evaluation.",
+    "sha256": {
+      "src/plugins/node/nodeRules.js": "2F9798889D9A459B70FEBDC8A55B68DAD7A8C53918ABA95F1D24EC7DD010EBBD",
+      "src/scanner/parseFile.js": "7772F558C1863A3B688E5DB293BBC94EBA723541BB86908CF6EA996338257ABD",
+      "src/scanner/scanProject.js": "0CB3DFE569AF95726D85F244ED1A6CA3BFD7388E0E0FCDE3B4BD5304F2BC312B",
+      "src/scanner/traverseAst.js": "9FEBD2C49CAD17E375F424E7D7FEC5446B030D8E7D8025C71EC03BCB8AC32CEC",
+      "tests/scanner.test.js": "88E866BA6803FB69DC7902C656D03CD8D63ED5BF7BFD617DFF76317904093D51",
+      "validation/scanner/ground-truth/labels.json": "F2B29D252D0BB159325D5D8D126138D7FAD3A88E89B6EBB8B8ED630E244E9557",
+      "validation/real-world/ground-truth/labels.json": "B18E4CF177A1DA4DFA967F366ADAAFEBF9280545ED446A72EF14DE2765B9409D"
+    }
+  },
+  "repositories": [
+    {
+      "id": "fastify",
+      "name": "fastify/fastify",
+      "url": "https://github.com/fastify/fastify",
+      "ref": "main",
+      "commit": "683453c4734ec0e15e11de66d1ce659a232a9776",
+      "license": "MIT",
+      "category": "backend-web-framework",
+      "moduleStyle": "commonjs",
+      "rationale": "Major active backend framework with HTTP/1.1 and HTTP/2 request handling.",
+      "files": [
+        "lib/handle-request.js",
+        "lib/four-oh-four.js",
+        "test/http2/plain.test.js"
+      ]
+    },
+    {
+      "id": "undici",
+      "name": "nodejs/undici",
+      "url": "https://github.com/nodejs/undici",
+      "ref": "main",
+      "commit": "1c13124331979e1f251e0cf05026863b556a8784",
+      "license": "MIT",
+      "category": "http2-client-library",
+      "moduleStyle": "commonjs",
+      "rationale": "High-profile HTTP/1.1 and HTTP/2 client library (distinct repository from nodejs/node).",
+      "files": [
+        "lib/dispatcher/client-h2.js",
+        "lib/dispatcher/h2c-client.js",
+        "test/http2-agent.js"
+      ]
+    },
+    {
+      "id": "serve-handler",
+      "name": "vercel/serve-handler",
+      "url": "https://github.com/vercel/serve-handler",
+      "ref": "main",
+      "commit": "d81f135fe20209f15b7fbdb06734b2afe4f2d1ae",
+      "license": "MIT",
+      "category": "static-file-server",
+      "moduleStyle": "commonjs",
+      "rationale": "Static HTTP server combining filesystem access, path resolution, and routing.",
+      "files": [
+        "src/index.js",
+        "src/glob-slash.js"
+      ]
+    },
+    {
+      "id": "send",
+      "name": "pillarjs/send",
+      "url": "https://github.com/pillarjs/send",
+      "ref": "master",
+      "commit": "4d246b3429f3ea44bb3a3193ef30d4497400f8ef",
+      "license": "MIT",
+      "category": "http-streaming-middleware",
+      "moduleStyle": "commonjs",
+      "rationale": "Classic ES5-style streaming middleware with older Node.js compatibility conventions.",
+      "files": [
+        "index.js"
+      ]
+    },
+    {
+      "id": "graceful-fs",
+      "name": "isaacs/node-graceful-fs",
+      "url": "https://github.com/isaacs/node-graceful-fs",
+      "ref": "main",
+      "commit": "87955ac7932b193f1b1896d7cb8a2fddaad9a933",
+      "license": "BlueOak-1.0.0",
+      "category": "filesystem-compatibility-wrapper",
+      "moduleStyle": "commonjs",
+      "rationale": "Widely depended-on Node.js fs compatibility wrapper with legacy stream implementations.",
+      "files": [
+        "graceful-fs.js",
+        "polyfills.js",
+        "legacy-streams.js",
+        "test/readdir-options.js"
+      ]
+    },
+    {
+      "id": "commander",
+      "name": "tj/commander.js",
+      "url": "https://github.com/tj/commander.js",
+      "ref": "master",
+      "commit": "6d7d1143f1a681dae2116f216cf255212a6208f8",
+      "license": "MIT",
+      "category": "cli-framework",
+      "moduleStyle": "commonjs",
+      "rationale": "Popular CLI framework representing non-fs, non-http2 application code.",
+      "files": [
+        "lib/option.js",
+        "lib/command.js"
+      ]
+    },
+    {
+      "id": "enhanced-resolve",
+      "name": "webpack/enhanced-resolve",
+      "url": "https://github.com/webpack/enhanced-resolve",
+      "ref": "main",
+      "commit": "27249ead53ca4109def584b26a9e279f53da2f1f",
+      "license": "MIT",
+      "category": "module-resolution-library",
+      "moduleStyle": "commonjs",
+      "rationale": "Plugin-based filesystem resolver passing request objects with .path properties.",
+      "files": [
+        "lib/DirectoryExistsPlugin.js",
+        "lib/FileExistsPlugin.js",
+        "lib/CachedInputFileSystem.js"
+      ]
+    },
+    {
+      "id": "pino",
+      "name": "pinojs/pino",
+      "url": "https://github.com/pinojs/pino",
+      "ref": "main",
+      "commit": "1cb7c3aeab6883cfa5b7ecdfc1cff6ecd590da40",
+      "license": "MIT",
+      "category": "structured-logger",
+      "moduleStyle": "commonjs",
+      "rationale": "Production JSON logger using streams, process utilities, and deprecation helpers.",
+      "files": [
+        "lib/transport-stream.js",
+        "lib/deprecations.js"
+      ]
+    },
+    {
+      "id": "fs-minipass",
+      "name": "isaacs/fs-minipass",
+      "url": "https://github.com/isaacs/fs-minipass",
+      "ref": "main",
+      "commit": "a69909cf0e5850686f9a740375d867a4333f0012",
+      "license": "BlueOak-1.0.0",
+      "category": "filesystem-stream-utility",
+      "moduleStyle": "commonjs",
+      "rationale": "Older/stable filesystem stream wrapper (last commit 2025-10-25).",
+      "files": [
+        "lib/index.js"
+      ]
+    },
+    {
+      "id": "node-tar",
+      "name": "isaacs/node-tar",
+      "url": "https://github.com/isaacs/node-tar",
+      "ref": "v6.2.1",
+      "commit": "bef7b1e4ffab822681fea2a9b22187192ed14717",
+      "license": "BlueOak-1.0.0",
+      "category": "archive-filesystem-utility",
+      "moduleStyle": "commonjs",
+      "rationale": "Pinned older major release (v6.2.1) manipulating archive entry objects with .path fields.",
+      "files": [
+        "lib/unpack.js"
+      ]
+    },
+    {
+      "id": "mocha",
+      "name": "mochajs/mocha",
+      "url": "https://github.com/mochajs/mocha",
+      "ref": "v10.8.2",
+      "commit": "05097db4f2e0118f033978b8503aec36b1867c55",
+      "license": "MIT",
+      "category": "test-runner-cli",
+      "moduleStyle": "commonjs",
+      "rationale": "Pinned v10 release performing filesystem discovery for test collection.",
+      "files": [
+        "lib/cli/collect-files.js"
+      ]
+    }
+  ]
+}
