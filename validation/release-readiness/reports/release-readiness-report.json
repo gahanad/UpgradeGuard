@@ -1,0 +1,104 @@
+{
+  "phase": 20,
+  "title": "Product Polish and Release Readiness",
+  "date": "2026-12-27",
+  "baseCommit": "8f71372",
+  "environment": {
+    "os": "Windows PowerShell 5.1",
+    "nodeActive": "24.18.0",
+    "nodeSourceInstalled": "22.19.0",
+    "pythonVenv": "3.11.5",
+    "chromaPortForTests": 8001
+  },
+  "tests": {
+    "command": "node --test tests/*.test.js",
+    "chromaReady": true,
+    "suites": 37,
+    "total": 123,
+    "passed": 123,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "durationMs": 10789.8291
+  },
+  "freshCloneVerification": {
+    "method": "Tracked files copy (git ls-files) + Phase 20 new files; git clone hit Windows sandbox MSYS error 0xC0000022",
+    "noReusedNodeModules": true,
+    "noReusedDataDir": true,
+    "envFromExample": "PASS",
+    "npmCiOffline": "PASS",
+    "npmCiOfflinePackagesAdded": 92,
+    "npmAllowScriptsWarnings": [
+      "onnxruntime-node@1.21.0",
+      "protobufjs@7.6.6",
+      "sharp@0.34.5"
+    ],
+    "onlineNpmCi": "NOT TESTED",
+    "freshPythonPipInstall": "NOT TESTED",
+    "cliHelp": "PASS",
+    "cliScan": "PASS",
+    "cliAnalyzeOfflineNoAi": "PASS",
+    "liveGeminiTest": "NOT TESTED",
+    "tempDirCleanedUp": true
+  },
+  "securityFixesApplied": [
+    "S1: Path traversal & symlink check via resolveSafeFilePath in src/fixes/createFixProposal.js",
+    "S2: Path traversal & symlink check via resolveSafeFilePath in src/core/analyzeProject.js",
+    "S3: Path containment checks for backupRelativePath and relPath in src/fixes/backupManager.js",
+    "S4: Stripped GEMINI_API_KEY, LLM_API_KEY, EMBEDDING_API_KEY in src/runner/verifyRuntime.js buildRuntimeEnv()",
+    "S5: node_modules containment check in src/dependencies/checkDependencies.js",
+    "C1: Strict positive-integer --timeout-ms validation in src/cli/index.js",
+    "C7: Reject unmodified .env.example placeholder GEMINI_API_KEY in src/llm/geminiProvider.js"
+  ],
+  "items": [
+    { "category": "Code & Tests", "item": "Full unit & integration test suite (123/123)", "status": "PASS" },
+    { "category": "Code & Tests", "item": "Historical validation datasets preserved untouched", "status": "PASS" },
+    { "category": "Code & Tests", "item": "Scanner detection behavior unchanged", "status": "PASS" },
+    { "category": "CLI & UX", "item": "Comprehensive --help covering all 8 commands & flags", "status": "PASS" },
+    { "category": "CLI & UX", "item": "Actionable error format (Error / Why / Next)", "status": "PASS" },
+    { "category": "CLI & UX", "item": "Flag, version, and timeout validation", "status": "PASS" },
+    { "category": "Documentation", "item": "Root README.md (20 sections + trust distinctions)", "status": "PASS" },
+    { "category": "Documentation", "item": "docs/ARCHITECTURE.md (Mermaid diagrams)", "status": "PASS" },
+    { "category": "Documentation", "item": "docs/SECURITY_REVIEW.md (14 areas + limitations)", "status": "PASS" },
+    { "category": "Security", "item": "Minimal hardening fixes S1-S5 + C1 + regression tests", "status": "PASS" },
+    { "category": "Security", "item": "Windows symlink-escape automated test", "status": "PARTIAL" },
+    { "category": "Security", "item": "OS-level sandboxing for verify execution", "status": "PARTIAL" },
+    { "category": "Fresh-Clone Setup", "item": "Clean tracked-file clone simulation", "status": "PARTIAL" },
+    { "category": "Fresh-Clone Setup", "item": "npm ci --offline", "status": "PASS" },
+    { "category": "Fresh-Clone Setup", "item": "Online npm ci", "status": "NOT TESTED" },
+    { "category": "Fresh-Clone Setup", "item": ".env creation from .env.example", "status": "PASS" },
+    { "category": "Fresh-Clone Setup", "item": "Fresh Python .venv + pip install chromadb", "status": "NOT TESTED" },
+    { "category": "Fresh-Clone Setup", "item": "Knowledge ingestion against fresh ChromaDB (via test suite)", "status": "PASS" },
+    { "category": "Fresh-Clone Setup", "item": "CLI --help, scan, and offline analyze --no-ai", "status": "PASS" },
+    { "category": "External Integrations", "item": "Live Gemini API call (llm:test / --ai)", "status": "NOT TESTED" },
+    { "category": "GitHub Presentation", "item": ".gitignore and no tracked secrets/DBs/temp files", "status": "PASS" },
+    { "category": "GitHub Presentation", "item": "LICENSE file (pending owner decision)", "status": "PARTIAL" },
+    { "category": "GitHub Presentation", "item": "Remote push (awaiting owner confirmation)", "status": "NOT TESTED" }
+  ],
+  "releaseBlockers": [
+    "Owner must select and add a LICENSE file before public release.",
+    "Verify online npm ci, fresh Python .venv chromadb install, and live Gemini connectivity outside offline sandbox."
+  ],
+  "filesModified": [
+    "README.md",
+    "src/cli/index.js",
+    "src/core/analyzeProject.js",
+    "src/dependencies/checkDependencies.js",
+    "src/fixes/backupManager.js",
+    "src/fixes/createFixProposal.js",
+    "src/fixes/proposalStore.js",
+    "src/llm/geminiProvider.js",
+    "src/rag/ingestKnowledge.js",
+    "src/rag/retrieveKnowledge.js",
+    "src/runner/verifyRuntime.js"
+  ],
+  "filesCreated": [
+    "docs/ARCHITECTURE.md",
+    "docs/SECURITY_REVIEW.md",
+    "tests/securityHardening.test.js",
+    "validation/release-readiness/AUDIT_REPORT.md",
+    "validation/release-readiness/README.md",
+    "validation/release-readiness/reports/release-readiness-report.md",
+    "validation/release-readiness/reports/release-readiness-report.json"
+  ]
+}
