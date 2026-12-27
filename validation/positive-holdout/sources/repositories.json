@@ -1,0 +1,75 @@
+{
+  "datasetName": "UpgradeGuard Phase 17 Targeted Positive Holdout Dataset",
+  "collectedAt": "2026-12-27",
+  "upgradeTarget": "Node.js 22.19.0 -> 24.18.0",
+  "overlapWithPhase14And16": "none",
+  "frozenImplementation": {
+    "gitHead": "d3b669609483d13b657a6912f41b6da2ec169840",
+    "sha256": {
+      "src/plugins/node/nodeRules.js": "2F9798889D9A459B70FEBDC8A55B68DAD7A8C53918ABA95F1D24EC7DD010EBBD",
+      "src/scanner/parseFile.js": "7772F558C1863A3B688E5DB293BBC94EBA723541BB86908CF6EA996338257ABD",
+      "src/scanner/scanProject.js": "0CB3DFE569AF95726D85F244ED1A6CA3BFD7388E0E0FCDE3B4BD5304F2BC312B",
+      "src/scanner/traverseAst.js": "9FEBD2C49CAD17E375F424E7D7FEC5446B030D8E7D8025C71EC03BCB8AC32CEC",
+      "tests/scanner.test.js": "88E866BA6803FB69DC7902C656D03CD8D63ED5BF7BFD617DFF76317904093D51",
+      "package.json": "93679A02547F7D4C087013E58396233B058DFD97A64A4A4F87AF595A56AFC0B0"
+    }
+  },
+  "repositories": [
+    {
+      "id": "prettier",
+      "name": "prettier/prettier",
+      "url": "https://github.com/prettier/prettier",
+      "ref": "PR #17633 base",
+      "commit": "1652973553677de297782643ca0263f6331eb0d3",
+      "license": "MIT",
+      "originClass": "production-oss-prefix",
+      "targetRules": ["DEP0178"],
+      "files": ["scripts/format-test-lint.js"]
+    },
+    {
+      "id": "aziontech-lib",
+      "name": "aziontech/lib",
+      "url": "https://github.com/aziontech/lib",
+      "ref": "PR #527 base",
+      "commit": "c173d701e9fe8e95056965781877230dbe2e0dfa",
+      "license": "MIT",
+      "originClass": "production-oss-prefix",
+      "targetRules": ["DEP0178"],
+      "files": ["packages/builder/src/polyfills/azion/storage/context/storage.context.js"]
+    },
+    {
+      "id": "create-react-app",
+      "name": "react/create-react-app",
+      "url": "https://github.com/react/create-react-app",
+      "ref": "PR #17290 base",
+      "commit": "6254386531d263688ccfa542d0e628fbc0de0b28",
+      "license": "MIT",
+      "originClass": "production-oss-prefix",
+      "targetRules": ["DEP0176"],
+      "files": ["packages/react-dev-utils/checkRequiredFiles.js"]
+    },
+    {
+      "id": "newman",
+      "name": "postmanlabs/newman",
+      "url": "https://github.com/postmanlabs/newman",
+      "ref": "PR #3360 base",
+      "commit": "942d1390f81ee4e2cb7d84913b181d5dafe8b2cc",
+      "license": "Apache-2.0",
+      "originClass": "production-oss-prefix",
+      "targetRules": ["DEP0176"],
+      "files": ["lib/run/secure-fs.js"]
+    },
+    {
+      "id": "userland-migrations",
+      "name": "nodejs/userland-migrations",
+      "url": "https://github.com/nodejs/userland-migrations",
+      "ref": "main",
+      "commit": "96ef5a13424581c5bf95d5dd101af37f0994bd16",
+      "license": "MIT",
+      "originClass": "official-codemod-fixture",
+      "notes": "Official Node.js deprecation codemod test fixtures (distinct repo from nodejs/node and nodejs/undici). Explicitly tagged as codemod fixtures rather than production application code.",
+      "targetRules": ["DEP0178", "DEP0100", "DEP0194", "DEP0176"],
+      "fileCount": 44
+    }
+  ]
+}
