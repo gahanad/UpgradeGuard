@@ -1,0 +1,122 @@
+{
+  "datasetName": "UpgradeGuard Phase 14 Independent Real-World Validation Dataset",
+  "collectedAt": "2026-12-27",
+  "upgradeTarget": "Node.js 22.19.0 -> 24.18.0",
+  "notes": "All source files were downloaded unmodified from publicly accessible MIT-licensed GitHub repositories at pinned commit SHAs. No external dependencies were installed or executed.",
+  "repositories": [
+    {
+      "id": "express",
+      "name": "expressjs/express",
+      "url": "https://github.com/expressjs/express",
+      "ref": "master",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+      "license": "MIT",
+      "category": "backend-framework",
+      "moduleStyle": "commonjs",
+      "files": [
+        "lib/view.js"
+      ]
+    },
+    {
+      "id": "koa",
+      "name": "koajs/koa",
+      "url": "https://github.com/koajs/koa",
+      "ref": "master",
+      "commit": "87a110705c2e108d30cc87bb8e4468eb34904e45",
+      "license": "MIT",
+      "category": "backend-framework",
+      "moduleStyle": "commonjs",
+      "files": [
+        "lib/request.js"
+      ]
+    },
+    {
+      "id": "fs-extra",
+      "name": "jprichardson/node-fs-extra",
+      "url": "https://github.com/jprichardson/node-fs-extra",
+      "ref": "master",
+      "commit": "55a555ff693105615155f4543646a6b121af1a07",
+      "license": "MIT",
+      "category": "filesystem-utility-library",
+      "moduleStyle": "commonjs",
+      "files": [
+        "lib/fs/index.js",
+        "lib/empty/index.js"
+      ]
+    },
+    {
+      "id": "http2-wrapper",
+      "name": "szmarczak/http2-wrapper",
+      "url": "https://github.com/szmarczak/http2-wrapper",
+      "ref": "master",
+      "commit": "fd5678e146a645e4e9ed41ff31f3a771c7b5d68f",
+      "license": "MIT",
+      "category": "http2-client-library",
+      "moduleStyle": "commonjs",
+      "files": [
+        "source/client-request.js"
+      ]
+    },
+    {
+      "id": "globby",
+      "name": "sindresorhus/globby",
+      "url": "https://github.com/sindresorhus/globby",
+      "ref": "main",
+      "commit": "65adddf6caaae5bffa4bfbc662dfe0572a1acaf9",
+      "license": "MIT",
+      "category": "filesystem-utility-library",
+      "moduleStyle": "esm",
+      "files": [
+        "paths.js"
+      ]
+    },
+    {
+      "id": "chokidar",
+      "name": "paulmillr/chokidar",
+      "url": "https://github.com/paulmillr/chokidar",
+      "ref": "3.6.0",
+      "commit": "7c50e25d10a497ce4409f6e52eb630f0d7647b97",
+      "license": "MIT",
+      "category": "filesystem-watcher-library",
+      "moduleStyle": "commonjs",
+      "files": [
+        "lib/nodefs-handler.js"
+      ]
+    },
+    {
+      "id": "nodejs-node",
+      "name": "nodejs/node",
+      "url": "https://github.com/nodejs/node",
+      "ref": "v22.19.0",
+      "commit": "f8fe6858549f75a4b4e9633abf39dd2038dbf496",
+      "license": "MIT",
+      "category": "runtime-test-suite",
+      "moduleStyle": "commonjs",
+      "files": [
+        "test/parallel/test-fs-access.js",
+        "test/parallel/test-fs-constants.js",
+        "test/parallel/test-fs-opendir.js",
+        "test/parallel/test-fs-readdir-recursive.js",
+        "test/parallel/test-fs-readdir-types.js",
+        "test/parallel/test-fs-utils-get-dirents.js",
+        "test/parallel/test-http2-priority-cycle-.js",
+        "test/parallel/test-http2-priority-event.js",
+        "test/parallel/test-process-assert.js",
+        "test/sequential/test-fs-readdir-recursive.js"
+      ]
+    },
+    {
+      "id": "nodejs-node-v16",
+      "name": "nodejs/node",
+      "url": "https://github.com/nodejs/node",
+      "ref": "v16.20.2",
+      "commit": "dadbde963fd37a637316c875f8c3e9bbf6e6a393",
+      "license": "MIT",
+      "category": "runtime-test-suite-legacy",
+      "moduleStyle": "commonjs",
+      "files": [
+        "test/parallel/test-fs-access.js"
+      ]
+    }
+  ]
+}
